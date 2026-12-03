@@ -1,0 +1,3 @@
+plugins/codex-task-desk/runtime/** linguist-generated=true -whitespace
+licenses/** linguist-vendored=true -whitespace
+plugins/codex-task-desk/licenses/** linguist-vendored=true -whitespace

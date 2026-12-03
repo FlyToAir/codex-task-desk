@@ -1,0 +1,18 @@
+{
+  "name": "codex-task-desk",
+  "version": "0.1.18",
+  "description": "按任务管理多个 Codex 主会话，预览进展、持续跟进并手动验收。",
+  "license": "MIT",
+  "requires_local_executor": true,
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "任务工作台 · Task Desk",
+    "shortDescription": "聚合主会话、管理任务和跟进日期",
+    "longDescription": "一个任务关联多个主会话，按需使用 Codex 整理短标题与进展。",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "logo": "./assets/task-desk-mono.svg",
+    "composerIcon": "./assets/task-desk-mono.svg",
+    "defaultPrompt": ["打开任务工作台"]
+  }
+}

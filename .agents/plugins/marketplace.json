@@ -1,0 +1,20 @@
+{
+  "name": "codex-task-desk",
+  "interface": {
+    "displayName": "Task Desk"
+  },
+  "plugins": [
+    {
+      "name": "codex-task-desk",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-task-desk"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

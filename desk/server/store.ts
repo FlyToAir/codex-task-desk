@@ -1,0 +1,372 @@
+import { UsageLog } from "./usage.js";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import {
+  settingsSchema,
+  kindChange,
+  type Change,
+  type Kinds,
+  type Settings,
+  taskSchema,
+  type Task,
+  type CachedAnswer,
+  type Result,
+} from "../model.js";
+
+export class Store {
+  readonly db: DatabaseSync;
+  readonly usage: UsageLog;
+  constructor(home: string) {
+    const dir = join(home, "task-desk");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(join(dir, "desk.sqlite"));
+    this.db.exec(`PRAGMA busy_timeout=4000;
+ CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY, seen INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL, updated INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS summaries(id TEXT PRIMARY KEY, fingerprint TEXT, result TEXT, updated TEXT, error TEXT, attempted TEXT, lease TEXT, expires INTEGER);`);
+    this.usage = new UsageLog(this.db);
+  }
+  baseline(installation: number) {
+    this.db
+      .prepare("INSERT OR IGNORE INTO preferences VALUES('installed',?)")
+      .run(String(installation));
+    return Number(
+      this.db
+        .prepare("SELECT body FROM preferences WHERE key='installed'")
+        .get()!.body,
+    );
+  }
+  ingest(events: { id: string; title: string; project: string; at: number }[]) {
+    if (!events.length) return;
+    const seen = this.db.prepare("SELECT seen FROM activity WHERE id=?");
+    if (events.every((e) => Number(seen.get(e.id)?.seen) >= e.at)) return;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const tasks = this.tasks();
+      const automatic = this.kinds().automatic;
+      const mark = this.db.prepare(
+        "INSERT INTO activity VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",
+      );
+      for (const e of [...events].sort((a, b) => a.at - b.at)) {
+        if (!mark.run(e.id, e.at).changes) continue;
+        const owners = tasks.filter((t) => t.links.some((l) => l.id === e.id));
+        if (owners.length) {
+          const anyOpen = owners.some((t) => t.stage !== "done");
+          for (const t of owners) {
+            if (anyOpen && t.stage === "done") continue;
+            // 新发言重新带回已关闭任务，同时保持用户手动指定的跟进列。
+            if (t.stage === "done") {
+              t.stage = "active";
+              t.version++;
+            }
+            this.db
+              .prepare("UPDATE tasks SET body=?,updated=? WHERE id=?")
+              .run(JSON.stringify(t), e.at, t.id);
+          }
+          continue;
+        }
+        const t = taskSchema.parse({
+          id: randomUUID(),
+          version: 1,
+          title: [...e.title.trim()].slice(0, 60).join("") || "未命名任务",
+          project: e.project.trim().slice(0, 80) || "个人",
+          kind: automatic,
+          goal: "",
+          stage: "active",
+          block: "",
+          note: "",
+          due: "",
+          auto: false,
+          links: [{ id: e.id, alias: "" }],
+        });
+        this.db
+          .prepare("INSERT INTO tasks VALUES(?,?,?)")
+          .run(t.id, JSON.stringify(t), e.at);
+        tasks.push(t);
+      }
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  merge(source: string, target: string, version: number) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const from = this.get(source),
+        to = this.get(target);
+      if (
+        !from ||
+        !to ||
+        from.id === to.id ||
+        from.version !== version ||
+        to.stage === "done"
+      )
+        throw Error("任务已变化，请刷新后重试");
+      for (const l of from.links)
+        if (!to.links.some((v) => v.id === l.id)) to.links.push(l);
+      to.version++;
+      this.db
+        .prepare("UPDATE tasks SET body=?,updated=? WHERE id=?")
+        .run(JSON.stringify(taskSchema.parse(to)), Date.now(), target);
+      from.links = [];
+      from.stage = "done";
+      from.version++;
+      this.db
+        .prepare("UPDATE tasks SET body=? WHERE id=?")
+        .run(JSON.stringify(from), source);
+      this.db.prepare("DELETE FROM summaries WHERE id=?").run(source);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  kinds(field: "kind" | "progress" = "kind"): Kinds {
+    const row = this.db
+      .prepare("SELECT body FROM preferences WHERE key=?")
+      .get(field === "progress" ? "progress" : "kinds");
+    if (!row && field === "progress")
+      return {
+        version: 0,
+        automatic: "",
+        items: [
+          "需求分析",
+          "方案设计",
+          "排查中",
+          "已定位",
+          "开发中",
+          "联调中",
+          "测试中",
+          "待发布",
+          "上线观察",
+          "待确认",
+        ].map((name) => ({ id: name, name })),
+      };
+    // 旧版任务的类型名称直接作为稳定 ID，改名时无需重写任务。
+    return row
+      ? JSON.parse(String(row.body))
+      : {
+          version: 0,
+          automatic: "其他",
+          items: ["项目需求", "线上问题", "Bug 修复", "告警处理", "其他"].map(
+            (name) => ({ id: name, name }),
+          ),
+        };
+  }
+  changeKind(input: Change) {
+    const {
+      version,
+      action,
+      id,
+      name,
+      target,
+      assign,
+      field = "kind",
+    } = kindChange.parse(input);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const kinds = this.kinds(field);
+      const label = field === "progress" ? "进展" : "类型";
+      if (field === "progress" && action === "default")
+        throw Error("进展默认由 AI 判断");
+      if (version !== kinds.version)
+        throw Error(`${label}列表已更新，请重新操作`);
+      const current = kinds.items.find((k) => k.id === id);
+      if (action === "add" || action === "rename") {
+        if (!name) throw Error(`请填写${label}名称`);
+        if (
+          kinds.items.some(
+            (k) =>
+              k.id !== current?.id &&
+              k.name.normalize("NFKC").toLowerCase() ===
+                name.normalize("NFKC").toLowerCase(),
+          )
+        )
+          throw Error(`${label}名称已存在`);
+        if (action === "add") {
+          if (id !== undefined) throw Error(`新增${label}无需指定 ID`);
+          const kind = { id: randomUUID(), name };
+          kinds.items.push(kind);
+          // 从卡片创建时，类型和任务归属一起提交，版本冲突时两者一起回滚。
+          if (assign) {
+            const task = this.get(assign.id);
+            if (!task || task.version !== assign.version)
+              throw Error("任务已更新，请重试");
+            task[field] = kind.id;
+            task.version++;
+            this.db
+              .prepare("UPDATE tasks SET body=? WHERE id=?")
+              .run(JSON.stringify(task), task.id);
+          }
+        } else {
+          if (!current) throw Error(`${label}不存在`);
+          current.name = name;
+        }
+      } else {
+        if (!current) throw Error(`${label}不存在`);
+        if (action === "default") kinds.automatic = current.id;
+        else {
+          if (kinds.items.length === 1) throw Error(`至少保留一种任务${label}`);
+          const replacement = kinds.items.find(
+            (k) => k.id === target && k.id !== id,
+          );
+          const affected = this.tasks().filter((t) => t[field] === id);
+          if (!replacement && (affected.length || kinds.automatic === id))
+            throw Error(`请先选择替代${label}`);
+          if (replacement) {
+            if (kinds.automatic === id) kinds.automatic = replacement.id;
+            const update = this.db.prepare(
+              "UPDATE tasks SET body=? WHERE id=?",
+            );
+            for (const task of affected) {
+              task[field] = replacement.id;
+              task.version++;
+              update.run(JSON.stringify(task), task.id);
+            }
+          }
+          kinds.items = kinds.items.filter((k) => k.id !== id);
+        }
+      }
+      kinds.version++;
+      this.db
+        .prepare("INSERT OR REPLACE INTO preferences VALUES(?,?)")
+        .run(
+          field === "progress" ? "progress" : "kinds",
+          JSON.stringify(kinds),
+        );
+      this.db.exec("COMMIT");
+      return kinds;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  settings(): Settings {
+    const row = this.db
+      .prepare("SELECT body FROM preferences WHERE key='options'")
+      .get();
+    return row
+      ? settingsSchema.parse(JSON.parse(String(row.body)))
+      : { model: "", effort: "low", limit: 4 };
+  }
+  configure(options: Settings) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO preferences VALUES('options',?)")
+      .run(JSON.stringify(settingsSchema.parse(options)));
+  }
+  tasks(): Task[] {
+    return (
+      this.db
+        // 旧版只有更新时间。按插入序号排列，更新和 UPSERT 都保留原 rowid。
+        .prepare("SELECT body FROM tasks ORDER BY rowid DESC")
+        .all()
+        .map((row) => taskSchema.parse(JSON.parse(String(row.body))))
+    );
+  }
+  get(id: string): Task | undefined {
+    const row = this.db.prepare("SELECT body FROM tasks WHERE id=?").get(id);
+    return row ? taskSchema.parse(JSON.parse(String(row.body))) : undefined;
+  }
+  quickClose(id: string, version: number) {
+    const task = this.get(id);
+    if (!task || task.version !== version || task.stage === "done")
+      throw Error("任务已更新，请刷新后重试");
+    return this.persist({ ...task, stage: "done" }, "close");
+  }
+  save(input: Task, accepted = false) {
+    return this.persist(input, accepted ? "accept" : "save");
+  }
+  private persist(input: Task, action: "save" | "accept" | "close") {
+    const value = taskSchema.parse(input);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (!this.kinds().items.some((k) => k.id === value.kind))
+        throw Error("类型已删除，请重新选择任务类型");
+      const old = this.get(value.id);
+      if ((old?.version ?? 0) !== value.version)
+        throw Error("任务已被其他窗口修改，请重新打开任务再保存");
+      if (
+        value.stage === "done" &&
+        old?.stage !== "done" &&
+        action !== "close" &&
+        (action !== "accept" || old?.stage !== "review" || value.block.trim())
+      )
+        throw Error("请先解除阻塞，再从待验收确认关闭");
+      if (value.progress === undefined && old?.progress)
+        value.progress = old.progress;
+      if (
+        value.progress &&
+        !this.kinds("progress").items.some((k) => k.id === value.progress)
+      )
+        throw Error("进展已删除，请重新选择");
+      value.ignoredSuggestions ??= old?.ignoredSuggestions;
+      value.keptOpen ??= old?.keptOpen;
+      if (value.todos === undefined && old?.todos) value.todos = old.todos;
+      const next = { ...value, version: value.version + 1 };
+      this.db
+        .prepare(
+          "INSERT INTO tasks VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated=excluded.updated",
+        )
+        .run(value.id, JSON.stringify(next), Date.now());
+      if (
+        old &&
+        (old.title !== value.title ||
+          old.goal !== value.goal ||
+          old.links.some((l) => !value.links.some((v) => v.id === l.id)))
+      ) {
+        this.db.prepare("DELETE FROM summaries WHERE id=?").run(value.id);
+      }
+      this.db.exec("COMMIT");
+      return next;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  result(id: string, hash: string): Result | undefined {
+    const row = this.db.prepare("SELECT * FROM summaries WHERE id=?").get(id);
+    if (!row) return;
+    const cached = row.result
+      ? {
+          answer: JSON.parse(String(row.result)),
+          updated: String(row.updated),
+          stale: hash !== row.fingerprint,
+        }
+      : {};
+    if (row.lease && Number(row.expires) > Date.now())
+      return { ...cached, state: "整理中" };
+    if (row.attempted === hash && row.error)
+      return { ...cached, state: "失败", error: String(row.error) };
+    if (row.result) return { ...cached, state: "已整理" };
+  }
+  claim(id: string, hash: string, force: boolean) {
+    const lease = randomUUID();
+    const r = this.db
+      .prepare(
+        `INSERT INTO summaries(id,attempted,lease,expires) VALUES(?,?,?,?)
+ ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted,lease=excluded.lease,expires=excluded.expires,error=NULL
+ WHERE (lease IS NULL OR expires<?) AND (? OR fingerprint IS NOT excluded.attempted)
+ AND (? OR error IS NULL OR attempted IS NOT excluded.attempted)`,
+      )
+      .run(id, hash, lease, Date.now() + 150000, Date.now(), +force, +force);
+    return r.changes ? lease : null;
+  }
+  finish(id: string, lease: string, data: CachedAnswer | string) {
+    if (typeof data === "string")
+      this.db
+        .prepare(
+          "UPDATE summaries SET error=?,lease=NULL WHERE id=? AND lease=?",
+        )
+        .run(data, id, lease);
+    else
+      this.db
+        .prepare(
+          "UPDATE summaries SET result=?,fingerprint=attempted,updated=?,error=NULL,lease=NULL WHERE id=? AND lease=?",
+        )
+        .run(JSON.stringify(data), new Date().toISOString(), id, lease);
+  }
+}

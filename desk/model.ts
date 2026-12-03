@@ -1,0 +1,192 @@
+import { z } from "zod";
+export const stages = {
+  planned: "待开始",
+  active: "推进中",
+  review: "待验收",
+  follow: "持续跟进",
+  done: "已关闭",
+};
+export type Stage = keyof typeof stages;
+const todo = z.object({
+  id: z.string().uuid(),
+  text: z.string().trim().min(1).max(500),
+  done: z.boolean(),
+});
+export type Todo = z.infer<typeof todo>;
+export const taskSchema = z
+  .object({
+    id: z.string().uuid(),
+    version: z.number().int().nonnegative(),
+    title: z.string().trim().min(1).max(120),
+    project: z.string().trim().min(1).max(80),
+    progress: z.string().min(1).max(64).nullable().optional(),
+    kind: z.string().min(1).max(64),
+    goal: z.string().max(3000),
+    stage: z.enum(["planned", "active", "review", "follow", "done"]),
+    note: z.string().max(2000),
+    ignoredSuggestions: z.array(z.string().max(500)).optional(),
+    keptOpen: z
+      .array(
+        z.object({
+          todoId: z.string(),
+          threadId: z.string(),
+          turn: z.string(),
+        }),
+      )
+      .optional(),
+    todos: z
+      .array(todo)
+      .max(200)
+      .refine(
+        (items) => new Set(items.map((i) => i.id)).size === items.length,
+        "待办重复",
+      )
+      .optional(),
+    due: z.union([z.literal(""), z.iso.date()]),
+    block: z.string().max(300),
+    auto: z.boolean(),
+    links: z
+      .array(
+        z.object({ id: z.string().uuid(), alias: z.string().trim().max(120) }),
+      )
+      .max(100),
+  })
+  .refine(
+    (t) => new Set(t.links.map((l) => l.id)).size === t.links.length,
+    "会话重复",
+  );
+export type Task = z.infer<typeof taskSchema>;
+export const answer = z.object({
+  progress: z.string().nullable(),
+  summary: z.string(),
+  suggestions: z.array(z.object({ text: z.string(), threadId: z.string() })),
+  completions: z.array(
+    z.object({
+      todoId: z.string(),
+      threadId: z.string(),
+      evidence: z.string(),
+    }),
+  ),
+  threads: z.array(
+    z.object({ id: z.string(), title: z.string(), summary: z.string() }),
+  ),
+});
+export type Answer = z.infer<typeof answer>;
+export type CachedAnswer = Omit<
+  Answer,
+  "threads" | "completions" | "suggestions"
+> & {
+  // 旧版本只有两段自由文本，升级后按候选项读取。
+  remaining?: string;
+  next?: string;
+  suggestions?: Answer["suggestions"];
+  completions?: (Answer["completions"][number] & {
+    turn: string;
+    todoText: string;
+  })[];
+  threads: (Answer["threads"][number] & { sourceHash?: string })[];
+};
+export type Conversation = {
+  id: string;
+  title: string;
+  project: string;
+  updated: string;
+  input: string;
+  reply: string;
+  question: string;
+  state:
+    | "待用户输入"
+    | "待操作确认"
+    | "执行中"
+    | "执行失败"
+    | "已中断"
+    | "结束已读"
+    | "结束未读"
+    | "已结束"
+    | "状态未知";
+  unread: boolean | null;
+  turn: string;
+};
+export type Result = {
+  answer?: CachedAnswer;
+  state: "等待中" | "整理中" | "已整理" | "失败";
+  error?: string;
+  updated?: string;
+  stale?: boolean;
+};
+export type Snapshot = {
+  tasks: Task[];
+  chats: Conversation[];
+  results: Record<string, Result>;
+  live: boolean;
+  error: string;
+};
+export function ended(c: Conversation) {
+  return (
+    c.state === "结束已读" || c.state === "结束未读" || c.state === "已结束"
+  );
+}
+export function signals(
+  t: Task,
+  chats: Map<string, Conversation>,
+  today: string,
+) {
+  const items = t.links.map((l) => chats.get(l.id));
+  const reasons = new Set<string>();
+  for (const c of items) {
+    if (
+      c?.state === "待用户输入" ||
+      c?.state === "待操作确认" ||
+      c?.state === "执行失败" ||
+      c?.state === "已中断"
+    )
+      reasons.add(c.state);
+    if (c?.state === "结束未读") reasons.add("结束未读");
+  }
+  if (t.stage === "done") return [];
+  if (t.block) reasons.add("受阻");
+  if (t.stage === "follow" && t.due && t.due <= today)
+    reasons.add(t.due === today ? "今天回看" : "回看逾期");
+  if (t.stage === "review") reasons.add("待验收");
+  if (
+    t.stage === "active" &&
+    !reasons.size &&
+    items.length &&
+    items.every((c) => c && ended(c))
+  )
+    reasons.add("待定下一步");
+  return [...reasons];
+}
+export const settingsSchema = z.object({
+  model: z
+    .string()
+    .max(100)
+    .regex(/^[a-zA-Z0-9._-]*$/),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max", "ultra"]),
+  limit: z.number().int().min(1).max(50),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+export type Model = { slug: string; levels: string[] };
+export type Kinds = {
+  version: number;
+  items: { id: string; name: string }[];
+  automatic: string;
+};
+export const kindChange = z.object({
+  field: z.enum(["kind", "progress"]).optional(),
+  version: z.number().int().nonnegative(),
+  action: z.enum(["add", "rename", "remove", "default"]),
+  id: z.string().optional(),
+  name: z.string().trim().min(1).max(32).optional(),
+  target: z.string().optional(),
+  assign: z
+    .object({ id: z.string().uuid(), version: z.number().int().positive() })
+    .optional(),
+});
+export type Change = z.infer<typeof kindChange>;
+export type DeskData = Snapshot & {
+  kinds: Kinds;
+  progress: Kinds;
+  settings: Settings;
+  models: Model[];
+};
