@@ -56,7 +56,7 @@ if [ -z "$taskboard_codex_home" ]; then
   printf '%s\n' 'Set HOME or CODEX_HOME so the plugin can cache Node.js.' >&2
   exit 1
 fi
-taskboard_runtime="$taskboard_codex_home/task-desk/runtime"
+taskboard_runtime="$taskboard_codex_home/kanban/runtime"
 taskboard_node_name="node-v$taskboard_node_version-darwin-$taskboard_node_arch"
 taskboard_node="$taskboard_runtime/$taskboard_node_name/bin/node"
 if taskboard_node_works "$taskboard_node"; then
@@ -69,7 +69,7 @@ taskboard_temp=$(mktemp -d "$taskboard_runtime/.node-install.XXXXXX")
 trap 'rm -rf "$taskboard_temp"' EXIT
 trap 'exit 1' HUP INT TERM
 taskboard_archive="$taskboard_node_name.tar.gz"
-printf 'Installing Node.js %s for Task Desk; the first launch requires internet access.\n' "$taskboard_node_version" >&2
+printf 'Installing Node.js %s for Codex Kanban; the first launch requires internet access.\n' "$taskboard_node_version" >&2
 if ! curl --fail --location --silent --show-error --connect-timeout 15 --max-time 120 \
   --output "$taskboard_temp/$taskboard_archive" \
   "https://nodejs.org/dist/v$taskboard_node_version/$taskboard_archive" >&2; then

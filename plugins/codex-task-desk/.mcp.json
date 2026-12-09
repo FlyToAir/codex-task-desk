@@ -14,7 +14,7 @@
       "startup_timeout_sec": 60,
       "tool_timeout_sec": 60,
       "env": {
-        "TASK_DESK_BUILD_ID": "b8f28431e0451619b4fa0355378acd1afb1f6d68ff51e40da81e8388badd56d8"
+        "TASK_DESK_BUILD_ID": "de38e79dd728df747480d117ab1dd9cc2aa7e8c9e6a7d5d554cac3a02cb992f8"
       }
     }
   }

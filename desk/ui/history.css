@@ -1,0 +1,121 @@
+.welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  margin-bottom: 18px;
+}
+.welcome h2 {
+  font-size: 19px;
+}
+.welcome p {
+  margin: 8px 0 17px;
+  color: var(--sub);
+}
+.pin-tip {
+  flex: 0 1 280px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.pin-tip .row {
+  margin: 6px 0;
+  padding: 9px 12px;
+  background: var(--tint);
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.pin-tip svg.end {
+  color: var(--accent);
+}
+dialog:has(.history-flow) {
+  width: min(720px, 96vw);
+}
+.history-flow {
+  display: grid;
+  gap: 12px;
+}
+.history-flow label.row {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.history-flow input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.history-filters [aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.history-filters input {
+  width: 77px;
+}
+.history-filters select {
+  max-width: 190px;
+}
+.history-list {
+  max-height: 51vh;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+.history-list > p {
+  padding: 25px;
+  text-align: center;
+  color: var(--sub);
+}
+.history-list .history-item,
+.history-member {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.history-item:hover {
+  background: var(--tint);
+}
+.history-item + .history-item,
+.history-member {
+  border-top: 1px solid var(--line);
+}
+.history-list span small {
+  display: block;
+}
+.history-list h3 {
+  font-size: 14px;
+  margin: 14px 0 8px;
+}
+.history-group {
+  padding: 12px;
+  margin: 9px 0;
+  background: var(--bg);
+  border-radius: 9px;
+  display: grid;
+  gap: 9px;
+}
+.history-group input:not([type]) {
+  flex: 1 1 180px;
+}
+.history-group select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.history-member {
+  grid-template-columns: 1fr minmax(94px, 30%);
+  font-size: 13px;
+  cursor: auto;
+}
+.history-flow footer {
+  margin: 0;
+}

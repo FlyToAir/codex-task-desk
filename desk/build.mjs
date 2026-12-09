@@ -23,9 +23,19 @@ await vite({
   plugins: [react(), viteSingleFile()],
   build: { outDir: out + "/runtime/ui", emptyOutDir: true },
 });
+// 标记本插件样式，热更时只替换应用自己的样式表。
+const viewPath = resolve(out, "runtime/ui/index.html");
+const view = await readFile(viewPath, "utf8");
+await writeFile(
+  viewPath,
+  view.replace(
+    /<style rel="stylesheet"/,
+    '<style data-task-desk-style="true" rel="stylesheet"',
+  ),
+);
 await bundle({
   config: false,
-  entry: { index: "desk/server/index.ts" },
+  entry: { index: "desk/server/index.ts", worker: "desk/server/worker.ts" },
   outDir: out + "/runtime/server",
   format: ["esm"],
   outExtension: () => ({ js: ".mjs" }),
@@ -39,14 +49,14 @@ await bundle({
     js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
   },
 });
-// 安装路径相对不变。将构建指纹纳入服务配置，让宿主在升级时刷新常驻 MCP 进程。
+// 只有宿主入口和协议变化才换启动器标识；业务包走独立更新通道。
 const configPath = resolve(out, ".mcp.json");
 const config = JSON.parse(await readFile(configPath, "utf8"));
 const server = config.mcpServers[name];
 const fingerprint = createHash("sha256");
 for (const file of [
   "runtime/server/index.mjs",
-  "runtime/ui/index.html",
+
   "scripts/start-mcp.sh",
   "assets/task-desk-mono.svg",
 ]) {
@@ -81,7 +91,3 @@ const zip = resolve("releases/" + name + "-" + pkg.version + ".zip");
 await rm(zip, { force: true });
 execFileSync("/usr/bin/zip", ["-Xqr", zip, "."], { cwd: root });
 console.log(zip);
-if (process.argv.includes("--publish-bundle")) {
-  const published = resolve("plugins", name);
-  await cp(out, published, { recursive: true });
-}

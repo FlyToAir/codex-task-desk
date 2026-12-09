@@ -10,6 +10,8 @@ import {
   type Task,
 } from "../model";
 
+export const showProgressControls = false;
+
 export function Modal({
   title,
   close,
@@ -232,14 +234,32 @@ export function Editor({
           </>
         )}
         <h3>关联主会话 · {t.links.length}</h3>
+        {!!t.links.length && (
+          <small>修改名称会同步到 Codex 原会话和所有关联任务。</small>
+        )}
         {t.links.map((l) => (
           <div className="linked" key={l.id}>
             <span>{byId.get(l.id)?.title ?? "暂未同步"}</span>
             <input
-              aria-label="会话别名"
-              placeholder="自定义别名"
+              aria-label="Codex 会话名称"
+              placeholder="同步改名"
               maxLength={120}
               value={l.alias}
+              onBlur={() => {
+                if (!l.alias.trim())
+                  patch({
+                    links: t.links.map((v) =>
+                      v.id === l.id
+                        ? {
+                            ...v,
+                            alias:
+                              initial.links.find((i) => i.id === l.id)?.alias ??
+                              "",
+                          }
+                        : v,
+                    ),
+                  });
+              }}
               onChange={(e) =>
                 patch({
                   links: t.links.map((v) =>
@@ -307,7 +327,7 @@ export function Editor({
             </label>
             <small>
               整理会把任务目标、备注、待办及处理记录、最近问答和已有摘要交给
-              Codex CLI，消耗当前账户额度。人工别名优先。
+              Codex CLI，消耗当前账户额度。手动命名优先。
             </small>
           </>
         )}
@@ -351,6 +371,7 @@ export function Editor({
 }
 
 export function Options({
+  onHistory,
   data,
   changeKinds,
   save,
@@ -358,6 +379,7 @@ export function Options({
   error,
   busy,
 }: {
+  onHistory: () => void;
   data: DeskData;
   changeKinds: ChangeKinds;
   save: (s: Settings) => void;
@@ -389,21 +411,29 @@ export function Options({
         }}
       >
         <div className="row">
+          <h3>历史会话</h3>
+          <button type="button" className="end" onClick={onHistory}>
+            导入历史会话
+          </button>
+        </div>
+        <div className="row">
           <h3>任务类型 · {data.kinds.items.length}</h3>
           <button className="end" type="button" onClick={() => manage("kind")}>
             管理类型
           </button>
         </div>
-        <div className="row">
-          <h3>任务进展 · {data.progress.items.length}</h3>
-          <button
-            className="end"
-            type="button"
-            onClick={() => manage("progress")}
-          >
-            管理进展
-          </button>
-        </div>
+        {showProgressControls && (
+          <div className="row">
+            <h3>任务进展 · {data.progress.items.length}</h3>
+            <button
+              className="end"
+              type="button"
+              onClick={() => manage("progress")}
+            >
+              管理进展
+            </button>
+          </div>
+        )}{" "}
         <label>
           AI 整理模型
           <select

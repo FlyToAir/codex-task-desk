@@ -31,71 +31,80 @@ export class CodexExec implements Summarizer {
     options: Settings,
     meter?: (tokens: Tokens | null) => void,
   ) {
-    const dir = await mkdtemp(join(tmpdir(), "task-desk-"));
-    try {
-      await writeFile(
-        join(dir, "schema.json"),
-        JSON.stringify(z.toJSONSchema(answer, { target: "draft-7" })),
+    return runStructured(answer, prompt, options, meter);
+  }
+}
+
+export async function runStructured<S extends z.ZodType>(
+  schema: S,
+  prompt: string,
+  options: Settings,
+  meter?: (tokens: Tokens | null) => void,
+): Promise<z.output<S>> {
+  const dir = await mkdtemp(join(tmpdir(), "task-desk-"));
+  try {
+    await writeFile(
+      join(dir, "schema.json"),
+      JSON.stringify(z.toJSONSchema(schema, { target: "draft-7" })),
+    );
+    const bin =
+      [
+        "/opt/homebrew/bin/codex",
+        "/usr/local/bin/codex",
+        "/Applications/Codex.app/Contents/Resources/codex",
+      ].find((p) => existsSync(p)) ?? "codex";
+    const args = [
+      "exec",
+      "--ephemeral",
+      "--json",
+      "--skip-git-repo-check",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--disable",
+      "apps",
+      "--disable",
+      "plugins",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "hooks",
+      "-c",
+      "model_reasoning_effort=" + options.effort,
+      ...(options.model ? ["--model", options.model] : []),
+      "--output-schema",
+      "schema.json",
+      "-o",
+      "answer.json",
+      "-",
+    ];
+    await new Promise<void>((resolve, reject) => {
+      const child = execFile(
+        bin,
+        args,
+        { cwd: dir, timeout: 110000, maxBuffer: 1024 * 1024 },
+        (error, stdout) => {
+          meter?.(parseUsage(stdout));
+          if (!error) return resolve();
+          reject(
+            Error(
+              error.code === "ENOENT"
+                ? "找不到 Codex CLI"
+                : error.killed
+                  ? "整理超时，请重试"
+                  : "Codex 调用失败，请检查 CLI 登录、额度和模型设置",
+            ),
+          );
+        },
       );
-      const bin =
-        [
-          "/opt/homebrew/bin/codex",
-          "/usr/local/bin/codex",
-          "/Applications/Codex.app/Contents/Resources/codex",
-        ].find((p) => existsSync(p)) ?? "codex";
-      const args = [
-        "exec",
-        "--ephemeral",
-        "--json",
-        "--skip-git-repo-check",
-        "--sandbox",
-        "read-only",
-        "--ignore-user-config",
-        "--disable",
-        "apps",
-        "--disable",
-        "plugins",
-        "--disable",
-        "shell_tool",
-        "--disable",
-        "hooks",
-        "-c",
-        "model_reasoning_effort=" + options.effort,
-        ...(options.model ? ["--model", options.model] : []),
-        "--output-schema",
-        "schema.json",
-        "-o",
-        "answer.json",
-        "-",
-      ];
-      await new Promise<void>((resolve, reject) => {
-        const child = execFile(
-          bin,
-          args,
-          { cwd: dir, timeout: 110000, maxBuffer: 1024 * 1024 },
-          (error, stdout) => {
-            meter?.(parseUsage(stdout));
-            if (!error) return resolve();
-            reject(
-              Error(
-                error.code === "ENOENT"
-                  ? "找不到 Codex CLI"
-                  : error.killed
-                    ? "整理超时，请重试"
-                    : "Codex 调用失败，请检查 CLI 登录、额度和模型设置",
-              ),
-            );
-          },
-        );
-        child.stdin?.on("error", () => {});
-        child.stdin?.end(prompt);
-      });
-      return answer.parse(
-        JSON.parse(await readFile(join(dir, "answer.json"), "utf8")),
-      );
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(prompt);
+    });
+    return schema.parse(
+      JSON.parse(await readFile(join(dir, "answer.json"), "utf8")),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -139,6 +148,9 @@ export class SummaryQueue {
     private provider: Summarizer,
     private load: () => { chats: Map<string, Conversation>; options: Settings },
   ) {}
+  get busy() {
+    return this.running || this.jobs.size > 0;
+  }
   pending(id: string) {
     return this.jobs.has(id);
   }

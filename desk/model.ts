@@ -87,6 +87,8 @@ export type CachedAnswer = Omit<
   threads: (Answer["threads"][number] & { sourceHash?: string })[];
 };
 export type Conversation = {
+  lastActivity?: string;
+  cwd?: string;
   id: string;
   title: string;
   project: string;
@@ -185,6 +187,8 @@ export const kindChange = z.object({
 });
 export type Change = z.infer<typeof kindChange>;
 export type DeskData = Snapshot & {
+  welcome?: boolean;
+  release?: { version: string; id: string; ui: string; failed: boolean };
   kinds: Kinds;
   progress: Kinds;
   settings: Settings;

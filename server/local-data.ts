@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, normalize } from "node:path";
 import type { Thread, ThreadLink } from "../shared/types.js";
 import type { WorkItemThread } from "../shared/work-items.js";
 import { TurnUsageReader } from "./turn-usage.js";
@@ -71,6 +71,8 @@ function threadKind(row: {
       : "unknown";
 }
 
+const draftMarker = /\[Task Desk:([0-9a-f]{20})\]/g;
+
 export function displayTitle(name: unknown, fallback: unknown): string {
   let value =
     typeof name === "string" && name.trim()
@@ -78,6 +80,7 @@ export function displayTitle(name: unknown, fallback: unknown): string {
       : String(fallback || "未命名对话");
   if (value.includes("## My request:"))
     value = value.split("## My request:").at(-1)!;
+  value = value.replace(draftMarker, " ");
   value = value.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   const lines = value
     .split("\n")
@@ -420,7 +423,7 @@ export async function readLocalData(
   }
 }
 
-const deskScope =
+export const deskScope =
   " AND attached_thread_parent_id IS NULL AND source='vscode' AND (thread_source IS NULL OR thread_source='user') AND agent_role IS NULL";
 
 export function searchPrimary(home: string, query: string) {
@@ -440,6 +443,32 @@ export function searchPrimary(home: string, query: string) {
       if (hits.length >= 60) break;
     }
     return hits;
+  } finally {
+    db.close();
+  }
+}
+
+export function primaryDirectories(home: string, ids: string[]) {
+  const db = new DatabaseSync(join(home, "state_5.sqlite"), { readOnly: true });
+  try {
+    if (
+      !db
+        .prepare("PRAGMA table_info(threads)")
+        .all()
+        .some((r) => r.name === "first_user_message")
+    )
+      throw Error("当前 Codex 索引不支持自动关联，请更新桌面端。");
+    const lookup = db.prepare(
+      `SELECT cwd FROM threads WHERE id=? AND archived=0${deskScope}`,
+    );
+    return [
+      ...new Set(
+        ids.flatMap((id) => {
+          const cwd = lookup.get(id)?.cwd;
+          return typeof cwd === "string" && cwd ? [normalize(cwd)] : [];
+        }),
+      ),
+    ];
   } finally {
     db.close();
   }
@@ -467,9 +496,15 @@ export async function recentPrimary(
   const db = new DatabaseSync(join(home, "state_5.sqlite"), { readOnly: true });
   let rows;
   try {
+    const first = db
+      .prepare("PRAGMA table_info(threads)")
+      .all()
+      .some((r) => r.name === "first_user_message")
+      ? "first_user_message"
+      : "NULL";
     rows = db
       .prepare(
-        `SELECT id,title,name,cwd,rollout_path,created_at_ms FROM threads
+        `SELECT id,title,name,cwd,rollout_path,created_at_ms,${first} AS firstMessage FROM threads
  WHERE archived=0${deskScope} AND (updated_at_ms>=? OR created_at_ms>=?)`,
       )
       .all(lastScan - 2000, lastScan);
@@ -486,13 +521,28 @@ export async function recentPrimary(
       Number(row.created_at_ms) || 0,
       last ? Date.parse(last) : 0,
     );
-    if (at > since)
+    if (at > since) {
+      // Users may append context after opening the prefilled desktop draft.
+      // Never choose between conflicting task references.
+      const markers = new Set(
+        Array.from(
+          String(row.firstMessage ?? "").matchAll(draftMarker),
+          (match) => match[1],
+        ),
+      );
+      const token =
+        markers.size === 1 ? markers.values().next().value : undefined;
       events.push({
+        cwd: normalize(String(row.cwd || "")),
+        token,
+        created: Number(row.created_at_ms),
+        empty: !row.firstMessage && !last,
         id: String(row.id),
         title: displayTitle(row.name, row.title),
         project: basename(String(row.cwd || "")) || "未归属项目",
         at,
       });
+    }
   }
   return events;
 }

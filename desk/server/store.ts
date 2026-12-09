@@ -23,10 +23,15 @@ export class Store {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(dir, "desk.sqlite"));
     this.db.exec(`PRAGMA busy_timeout=4000;
+ CREATE TABLE IF NOT EXISTS fork_leases(task TEXT NOT NULL,source TEXT NOT NULL,lease TEXT PRIMARY KEY,expires INTEGER NOT NULL,UNIQUE(task,source));
+ CREATE TABLE IF NOT EXISTS chat_drafts(token TEXT PRIMARY KEY,task TEXT NOT NULL,cwd TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY, seen INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL, updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS summaries(id TEXT PRIMARY KEY, fingerprint TEXT, result TEXT, updated TEXT, error TEXT, attempted TEXT, lease TEXT, expires INTEGER);`);
+    this.db
+      .prepare("DELETE FROM chat_drafts WHERE created<?")
+      .run(Date.now() - 86400000);
     this.usage = new UsageLog(this.db);
   }
   baseline(installation: number) {
@@ -39,19 +44,116 @@ export class Store {
         .get()!.body,
     );
   }
-  ingest(events: { id: string; title: string; project: string; at: number }[]) {
+  reserveFork(task: string, source: string, lease: string) {
+    this.db.prepare("DELETE FROM fork_leases WHERE expires<=?").run(Date.now());
+    if (
+      !this.db
+        .prepare("INSERT OR IGNORE INTO fork_leases VALUES(?,?,?,?)")
+        .run(task, source, lease, Date.now() + 55000).changes
+    )
+      throw Error("此会话正在创建分支，请勿重复点击");
+  }
+  attachFork(
+    task: string,
+    source: string,
+    child: string,
+    alias: string,
+    lease: string,
+  ) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const t = this.get(task);
+      if (
+        !t ||
+        t.stage === "done" ||
+        !t.links.some((l) => l.id === source) ||
+        !this.db
+          .prepare(
+            "SELECT 1 FROM fork_leases WHERE task=? AND source=? AND lease=?",
+          )
+          .get(task, source, lease)
+      )
+        throw Error("原任务已变化，无法关联");
+      if (this.tasks().some((x) => x.links.some((l) => l.id === child)))
+        throw Error("分支已被关联，请刷新");
+      const next = taskSchema.parse({
+        ...t,
+        version: t.version + 1,
+        links: [...t.links, { id: child, alias }],
+      });
+      this.db
+        .prepare("UPDATE tasks SET body=?,updated=? WHERE id=?")
+        .run(JSON.stringify(next), Date.now(), task);
+      this.db.prepare("DELETE FROM fork_leases WHERE lease=?").run(lease);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  ingest(
+    events: {
+      id: string;
+      title: string;
+      project: string;
+      at: number;
+      token?: string;
+      cwd?: string;
+      created?: number;
+      empty?: boolean;
+    }[],
+  ) {
     if (!events.length) return;
     const seen = this.db.prepare("SELECT seen FROM activity WHERE id=?");
     if (events.every((e) => Number(seen.get(e.id)?.seen) >= e.at)) return;
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      // A native fork may appear in the desktop index before its RPC reply.
+      // Defer this scan across all windows and retain the scan cursor.
+      if (
+        this.db
+          .prepare("SELECT 1 FROM fork_leases WHERE expires>? LIMIT 1")
+          .get(Date.now())
+      ) {
+        this.db.exec("COMMIT");
+        return false;
+      }
       const tasks = this.tasks();
       const automatic = this.kinds().automatic;
       const mark = this.db.prepare(
         "INSERT INTO activity VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",
       );
       for (const e of [...events].sort((a, b) => a.at - b.at)) {
+        // The desktop can index an empty draft before its first message arrives.
+        if (
+          e.empty &&
+          this.db
+            .prepare(
+              "SELECT 1 FROM chat_drafts WHERE cwd=? AND created BETWEEN ? AND ?",
+            )
+            .get(e.cwd ?? "", Date.now() - 86400000, e.created ?? 0)
+        )
+          continue;
         if (!mark.run(e.id, e.at).changes) continue;
+        if (e.token && e.cwd && e.created) {
+          const draft = this.db
+            .prepare(
+              "SELECT task FROM chat_drafts WHERE token=? AND cwd=? AND created BETWEEN ? AND ?",
+            )
+            .get(e.token, e.cwd, e.created - 86400000, e.created);
+          const target = tasks.find((t) => t.id === draft?.task);
+          if (
+            target &&
+            target.links.length < 100 &&
+            !tasks.some((t) => t.links.some((l) => l.id === e.id))
+          ) {
+            target.links.push({ id: e.id, alias: "" });
+            target.version++;
+            this.db
+              .prepare("DELETE FROM chat_drafts WHERE token=?")
+              .run(e.token);
+          }
+        }
         const owners = tasks.filter((t) => t.links.some((l) => l.id === e.id));
         if (owners.length) {
           const anyOpen = owners.some((t) => t.stage !== "done");
@@ -280,7 +382,18 @@ export class Store {
   save(input: Task, accepted = false) {
     return this.persist(input, accepted ? "accept" : "save");
   }
-  private persist(input: Task, action: "save" | "accept" | "close") {
+  validateSave(input: Task, accepted = false) {
+    this.persist(input, accepted ? "accept" : "save", undefined, true);
+  }
+  saveRenamed(input: Task, accepted: boolean, names: Map<string, string>) {
+    return this.persist(input, accepted ? "accept" : "save", names);
+  }
+  private persist(
+    input: Task,
+    action: "save" | "accept" | "close",
+    names?: Map<string, string>,
+    validateOnly = false,
+  ) {
     const value = taskSchema.parse(input);
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -306,6 +419,28 @@ export class Store {
       value.ignoredSuggestions ??= old?.ignoredSuggestions;
       value.keptOpen ??= old?.keptOpen;
       if (value.todos === undefined && old?.todos) value.todos = old.todos;
+      if (validateOnly) {
+        this.db.exec("ROLLBACK");
+        return value;
+      }
+      if (names?.size) {
+        const update = this.db.prepare("UPDATE tasks SET body=? WHERE id=?");
+        for (const peer of this.tasks()) {
+          if (peer.id === value.id) continue;
+          let changed = false;
+          for (const link of peer.links) {
+            const name = names.get(link.id);
+            if (name && name !== link.alias) {
+              link.alias = name;
+              changed = true;
+            }
+          }
+          if (changed) {
+            peer.version++;
+            update.run(JSON.stringify(peer), peer.id);
+          }
+        }
+      }
       const next = { ...value, version: value.version + 1 };
       this.db
         .prepare(

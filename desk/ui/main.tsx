@@ -1,11 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { registerView, updateView } from "./upgrade";
 import { createRoot } from "react-dom/client";
 import {
+  CircleHelp,
+  Loader,
+  Mail,
+  CheckCheck,
+  CirclePause,
+  CircleAlert,
+  GitFork,
+  MessageSquarePlus,
   Columns3,
   ChartColumn,
   MoreHorizontal,
   Check,
-  X,
   Settings2,
   ArrowUpRight,
   MessageSquare,
@@ -17,7 +26,6 @@ import {
   Layers,
   ClipboardCheck,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 import {
   type Task,
@@ -29,10 +37,12 @@ import {
   stages,
   signals,
 } from "../model";
+import { Welcome, ImportHistory } from "./history";
 import { Usage } from "./usage";
+import { NewChat } from "./new-chat";
 import { TaskNotes } from "./task-notes";
-import { Editor, Options, Modal } from "./forms";
-import { call, jump } from "./client";
+import { Editor, Options, Modal, showProgressControls } from "./forms";
+import { call, jump, observeInbox } from "./client";
 import { Peek, Preview } from "./preview";
 import "./style.css";
 
@@ -45,28 +55,112 @@ const tabs = {
 };
 type Tab = keyof typeof tabs;
 const dateKey = () => new Date().toLocaleDateString("sv-SE");
+type Resume = {
+  data: DeskData;
+  tab: Tab;
+  text: string;
+  project: string;
+  kindFilter?: string;
+  selected: string;
+  thread: string;
+  fold: string[];
+};
+declare global {
+  interface Window {
+    taskDeskResume?: Resume;
+  }
+}
 function App() {
-  const [data, setData] = useState<DeskData>(),
-    [tab, view] = useState<Tab>("board"),
-    [text, search] = useState(""),
-    [project, scope] = useState(""),
-    [selected, select] = useState(""),
-    [thread, choose] = useState(""),
+  const initial = window.taskDeskResume;
+  const [data, setData] = useState<DeskData | undefined>(initial?.data),
+    [tab, view] = useState<Tab>(initial?.tab ?? "board"),
+    [text, search] = useState(initial?.text ?? ""),
+    [project, scope] = useState(initial?.project ?? ""),
+    [kindFilter, setKindFilter] = useState(initial?.kindFilter ?? ""),
+    [selected, select] = useState(initial?.selected ?? ""),
+    [thread, choose] = useState(initial?.thread ?? ""),
     [addingKind, addKind] = useState(""),
     [kindText, setKindText] = useState(""),
     [draft, edit] = useState<Task>(),
     [rename, setRename] = useState<{ original: Task; value: string }>(),
+    [aliasEdit, setAliasEdit] = useState<{
+      task: Task;
+      id: string;
+      initial: string;
+      value: string;
+    }>(),
     [modal, show] = useState(""),
     [error, warn] = useState(""),
     [busy, lock] = useState(false),
     [undo, setUndo] = useState<Task[]>([]),
-    [fold, collapse] = useState<string[]>([]),
+    [fold, collapse] = useState<string[]>(initial?.fold ?? []),
     [over, highlight] = useState(""),
     [peek, preview] = useState<{
       c: Conversation;
       anchor: DOMRect;
       summary?: string;
     }>();
+  const [chatDraft, newChat] = useState<{
+    id: string;
+    title: string;
+    seed: string;
+    source?: string;
+  }>();
+  const [imported, notifyImport] = useState("");
+  const [updateError, setUpdateError] = useState("");
+  const viewState = useRef<Resume | undefined>(undefined);
+  const locked = useRef(false);
+  locked.current = !!(
+    chatDraft ||
+    modal ||
+    draft ||
+    aliasEdit ||
+    rename ||
+    busy ||
+    over ||
+    undo.length ||
+    peek
+  );
+  if (data)
+    viewState.current = {
+      data,
+      tab,
+      text,
+      project,
+      kindFilter,
+      selected,
+      thread,
+      fold,
+    };
+  useEffect(() => {
+    const hash = data?.release?.ui;
+    if (!hash) return;
+    let cancelled = false;
+    const available = () => {
+      if (
+        cancelled ||
+        locked.current ||
+        writing.current ||
+        reading.current ||
+        document.hidden ||
+        document.querySelector(
+          "dialog[open],:popover-open,.note-editor,.rename,details[open]",
+        ) ||
+        document.activeElement?.matches(
+          "input,textarea,select,[contenteditable]",
+        )
+      )
+        return false;
+      window.taskDeskResume = viewState.current;
+      return true;
+    };
+    void updateView(hash, available).catch((e) => {
+      if (!cancelled) setUpdateError(e.message);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [data, modal, draft, rename, aliasEdit, busy, over, undo, peek]);
   const hoverTimer = useRef<number | undefined>(undefined);
   const lastScroll = useRef(-Infinity);
   function dismissPreview() {
@@ -107,6 +201,9 @@ function App() {
         throw Error("工作台后台仍为旧版本，请完全退出并重新打开 Codex。");
       if (request === sequence.current) {
         setData(d);
+        setKindFilter((prev) =>
+          prev && !d.kinds.items.some((k) => k.id === prev) ? "" : prev,
+        );
         warn((prev) => (prev.startsWith("同步失败") ? "" : prev));
       }
     } catch (e) {
@@ -115,8 +212,20 @@ function App() {
       if (request === sequence.current) reading.current = false;
     }
   }
+  useEffect(
+    () =>
+      observeInbox(() => {
+        if (locked.current) return;
+        view("inbox");
+        scope("");
+        setKindFilter("");
+        search("");
+        select("");
+      }),
+    [],
+  );
   useEffect(() => {
-    void refresh();
+    if (!initial) void refresh();
     const poll = setInterval(() => {
       if (!document.hidden && !writing.current && !reading.current)
         void refresh();
@@ -144,7 +253,14 @@ function App() {
     lock(true);
     warn("");
     try {
-      await call(name, args);
+      const result = await call<{ sidebarRefreshPending?: boolean }>(
+        name,
+        args,
+      );
+      if (result?.sidebarRefreshPending)
+        notifyImport(
+          "已保存到 Codex。当前未连接共享服务，若侧边栏仍显示旧名称，请重新打开桌面端。",
+        );
       if (!inline) close();
       after?.();
       await refresh();
@@ -185,6 +301,7 @@ function App() {
   const visible = tasks.filter(
     (t) =>
       (!project || project === t.project) &&
+      (!kindFilter || kindFilter === t.kind) &&
       matches(
         [
           t.title,
@@ -243,6 +360,7 @@ function App() {
             : "board",
       );
       if (project && project !== t.project) scope("");
+      if (kindFilter && kindFilter !== t.kind) setKindFilter("");
       search("");
       select("");
     });
@@ -257,7 +375,12 @@ function App() {
     }
     void mutate(
       "save",
-      { task: { ...original, title } },
+      {
+        task: {
+          ...original,
+          title,
+        },
+      },
       () => setRename(undefined),
       true,
     );
@@ -280,7 +403,7 @@ function App() {
       version: 0,
       project: project || "个人",
       stage: "active",
-      kind: kinds.items[0].id,
+      kind: kindFilter || kinds.items[0].id,
       goal: "",
       links: [],
       block: "",
@@ -313,9 +436,51 @@ function App() {
       preview({ c, summary, anchor: el.getBoundingClientRect() });
     }, 500);
   }
+  function commitAlias() {
+    if (!aliasEdit || writing.current) return;
+    const { task: original, id, initial, value } = aliasEdit;
+    const alias = value.trim();
+    if (
+      !alias ||
+      alias === initial.trim() ||
+      alias === original.links.find((l) => l.id === id)?.alias
+    ) {
+      setAliasEdit(undefined);
+      return;
+    }
+    const links = original.links.map((l) =>
+      l.id === id ? { ...l, alias } : l,
+    );
+    void mutate(
+      "save",
+      { task: { ...original, links } },
+      () => setAliasEdit(undefined),
+      true,
+    );
+  }
   function link(t: Task, l: Task["links"][number]) {
     const c = byId.get(l.id),
       ai = results[t.id]?.answer?.threads.find((x) => x.id === l.id);
+    const display = l.alias || ai?.title || c?.title || "未同步会话";
+    const editing = aliasEdit?.task.id === t.id && aliasEdit.id === l.id;
+    function editAlias() {
+      if (writing.current) return;
+      dismissPreview();
+      const initial = l.alias || ai?.title || c?.title || "";
+      setAliasEdit({ task: t, id: l.id, initial, value: initial });
+    }
+    const StateIcon =
+      (
+        {
+          执行中: Loader,
+          待用户输入: CircleHelp,
+          待操作确认: CircleHelp,
+          结束未读: Mail,
+          结束已读: CheckCheck,
+          已中断: CirclePause,
+          执行失败: CircleAlert,
+        } as Record<string, typeof Mail>
+      )[c?.state ?? ""] ?? CircleHelp;
     return (
       <div
         key={l.id}
@@ -324,43 +489,111 @@ function App() {
         }
         onPointerLeave={dismissPreview}
       >
+        {editing && aliasEdit ? (
+          <input
+            className="thread-alias"
+            autoFocus
+            aria-label="修改会话名称"
+            placeholder="会话名称"
+            title="保存时同步修改 Codex 原会话名称，留空取消"
+            maxLength={120}
+            value={aliasEdit.value}
+            readOnly={busy}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) =>
+              setAliasEdit({ ...aliasEdit, value: e.target.value })
+            }
+            onBlur={commitAlias}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+                return;
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setAliasEdit(undefined);
+              }
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitAlias();
+              }
+            }}
+          />
+        ) : (
+          <>
+            <button
+              className="flat"
+              onClick={() => open(t, l.id)}
+              aria-keyshortcuts="F2"
+              onKeyDown={(e) => {
+                if (e.key === "F2") {
+                  e.preventDefault();
+                  editAlias();
+                }
+              }}
+              aria-expanded={selected === t.id && thread === l.id}
+              onPointerMove={(e) =>
+                c &&
+                !(selected === t.id && thread === l.id) &&
+                hover(
+                  e,
+                  c,
+                  ai?.summary
+                    ? (results[t.id]?.stale ? "上次进展 · " : "进展 · ") +
+                        ai.summary
+                    : undefined,
+                )
+              }
+              onPointerLeave={dismissPreview}
+              onPointerDown={dismissPreview}
+            >
+              <MessageSquare size={16} />
+              <span className="thread-copy">
+                <span className="thread-name">{display}</span>
+                {ai?.summary && (t.links.length > 1 || tab === "threads") && (
+                  <small className="chat-progress">
+                    {results[t.id]?.stale ? "上次 · " : ""}
+                    {ai.summary}
+                  </small>
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="flat thread-rename"
+              disabled={busy}
+              aria-label={"改名 " + display}
+              title="同步修改 Codex 原会话名称（F2）"
+              onPointerEnter={dismissPreview}
+              onClick={editAlias}
+            >
+              改名
+            </button>
+          </>
+        )}
+        {!editing && t.stage !== "done" && (
+          <button
+            type="button"
+            className="flat thread-fork"
+            aria-label={"从此会话创建分支 " + display}
+            onPointerEnter={dismissPreview}
+            onClick={() => {
+              dismissPreview();
+              newChat({ id: t.id, title: t.title, source: l.id, seed: "" });
+            }}
+          >
+            <GitFork size={14} />
+            分支
+          </button>
+        )}
         <button
-          className="flat"
-          onClick={() => open(t, l.id)}
-          aria-expanded={selected === t.id && thread === l.id}
-          onPointerMove={(e) =>
-            c &&
-            !(selected === t.id && thread === l.id) &&
-            hover(
-              e,
-              c,
-              ai?.summary
-                ? (results[t.id]?.stale ? "上次进展 · " : "进展 · ") +
-                    ai.summary
-                : undefined,
-            )
-          }
-          onPointerLeave={dismissPreview}
-          onPointerDown={dismissPreview}
-        >
-          <MessageSquare size={13} />
-          <span>
-            {l.alias || ai?.title || c?.title || "未同步会话"}
-            {ai?.summary && (t.links.length > 1 || tab === "threads") && (
-              <small className="chat-progress">
-                {results[t.id]?.stale ? "上次 · " : ""}
-                {ai.summary}
-              </small>
-            )}
-          </span>
-          <small data-state={c?.state}>{c?.state || "状态未知"}</small>
-        </button>
-        <button
-          className="flat"
-          aria-label="打开原会话"
+          className="flat thread-jump"
+          title="打开原会话"
+          aria-label={`${c?.state || "状态未知"}，打开原会话：${display}`}
           onClick={() => jump(l.id).catch((e) => warn(e.message))}
         >
-          <ArrowUpRight size={15} />
+          <small className="thread-state" data-state={c?.state}>
+            <StateIcon size={15} aria-hidden />
+            {c?.state || "状态未知"}
+          </small>
         </button>
       </div>
     );
@@ -394,15 +627,14 @@ function App() {
       </div>
     );
   }
-  function actions(t: Task) {
+  function actions(t: Task, folded: boolean) {
     const id = "actions-" + t.id;
-    const status = results[t.id]?.state;
+
     const canMerge =
+      t.stage !== "done" &&
       t.links.length > 0 &&
       tasks.some((other) => other.id !== t.id && other.stage !== "done");
-    if (t.stage === "done" || (!t.links.length && t.stage !== "review"))
-      return null;
-    function prompt(action: "accept" | "merge" | "ai") {
+    function prompt(action: "accept" | "merge") {
       select(t.id);
       choose("");
       show(action);
@@ -432,24 +664,35 @@ function App() {
           className="task-actions"
           onClick={(e) => e.currentTarget.hidePopover()}
         >
+          <button
+            onClick={() => {
+              show("links");
+              edit(t);
+            }}
+          >
+            <MessageSquarePlus size={15} />
+            关联会话
+          </button>
+          {t.links.length > 0 && (
+            <button
+              className="fold-control"
+              aria-expanded={!folded}
+              onClick={() =>
+                collapse(
+                  folded ? fold.filter((i) => i !== t.id) : [...fold, t.id],
+                )
+              }
+            >
+              {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+              {folded ? "展开会话" : "收起会话"}
+            </button>
+          )}
           {t.stage === "review" && (
             <button onClick={() => prompt("accept")}>验收并关闭</button>
           )}
           {canMerge && (
             <button onClick={() => prompt("merge")}>归并到其他任务</button>
           )}
-          <button
-            disabled={
-              busy ||
-              !t.links.length ||
-              status === "整理中" ||
-              status === "等待中"
-            }
-            onClick={() => prompt("ai")}
-          >
-            <Sparkles size={14} />
-            AI 整理
-          </button>
         </div>
       </>
     );
@@ -641,7 +884,7 @@ function App() {
     return (
       <article
         key={t.id}
-        draggable={tab === "board" && !editing}
+        draggable={tab === "board" && !editing && aliasEdit?.task.id !== t.id}
         onDragStart={(e) => {
           dismissPreview();
           e.dataTransfer.setData("text/plain", t.id);
@@ -649,35 +892,6 @@ function App() {
         onDragEnd={() => highlight("")}
         className={selected === t.id ? "current" : ""}
       >
-        <div className="row meta">
-          <GripVertical size={14} />
-          {picker(t, "kind")}
-          <span className="end">{t.project}</span>
-          <button
-            className="flat task-edit"
-            aria-label="编辑任务"
-            onClick={() => edit(t)}
-          >
-            编辑
-          </button>
-          {t.stage === "done" ? (
-            <button
-              className="flat quick-close"
-              onClick={() => move(t, "active")}
-            >
-              重新打开
-            </button>
-          ) : (
-            <button
-              className="flat quick-close"
-              disabled={busy}
-              aria-label={"关闭任务 " + t.title}
-              onClick={() => quickClose(t)}
-            >
-              关闭
-            </button>
-          )}
-        </div>
         <div className="task-heading">
           {editing && rename ? (
             <div
@@ -711,24 +925,6 @@ function App() {
                   setRename({ ...rename, value: e.target.value })
                 }
               />
-              <button
-                className="flat"
-                aria-label="保存任务名"
-                disabled={busy || !rename.value.trim()}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={commitTitle}
-              >
-                <Check size={16} />
-              </button>
-              <button
-                className="flat"
-                aria-label="取消改名"
-                disabled={busy}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setRename(undefined)}
-              >
-                <X size={16} />
-              </button>
             </div>
           ) : (
             <>
@@ -743,12 +939,16 @@ function App() {
               >
                 <span>{t.title}</span>
               </button>
-              {actions(t)}
             </>
           )}
         </div>
+        {!folded && t.links.length > 0 && (
+          <div className="conversation-group">
+            {t.links.map((l) => link(t, l))}
+          </div>
+        )}
+        {!folded && details(t)}
         <div className="badges">
-          {picker(t, "progress")}
           {tab === "inbox" && reasons(t).map((s) => <small key={s}>{s}</small>)}
           {tab === "board" &&
             t.stage === "follow" &&
@@ -760,7 +960,10 @@ function App() {
         {result?.answer && (
           <details className="summary">
             <summary>
-              {result.stale ? "上次整理" : "AI"} · {result.answer.summary}
+              <span className="summary-label">
+                {result.stale ? "上次整理" : "AI 进展"}
+              </span>{" "}
+              {result.answer.summary}
             </summary>
           </details>
         )}
@@ -771,6 +974,58 @@ function App() {
           </p>
         )}
         <TaskNotes
+          meta={
+            <>
+              {" "}
+              <GripVertical size={14} />
+              {picker(t, "kind")} {t.project && <span>·</span>}{" "}
+              <span className="project-name" title={t.project}>
+                {t.project}
+              </span>
+            </>
+          }
+          progress={showProgressControls && picker(t, "progress")}
+          onNewChat={
+            t.stage === "done"
+              ? undefined
+              : (seed) => {
+                  dismissPreview();
+                  newChat({ id: t.id, title: t.title, seed });
+                }
+          }
+          onSettings={() => edit(t)}
+          onSummarize={
+            t.stage !== "done" && t.links.length
+              ? () => {
+                  select(t.id);
+                  choose("");
+                  show("ai");
+                }
+              : undefined
+          }
+          summarizing={result?.state === "整理中" || result?.state === "等待中"}
+          tools={
+            <>
+              {t.stage === "done" ? (
+                <button
+                  className="flat quick-close"
+                  onClick={() => move(t, "active")}
+                >
+                  重新打开
+                </button>
+              ) : (
+                <button
+                  className="flat quick-close"
+                  disabled={busy}
+                  aria-label={"关闭任务 " + t.title}
+                  onClick={() => quickClose(t)}
+                >
+                  关闭
+                </button>
+              )}
+              {actions(t, folded)}
+            </>
+          }
           task={t}
           answer={
             result?.stale || t.stage === "done" ? undefined : result?.answer
@@ -793,31 +1048,6 @@ function App() {
           </small>
         )}
         {result?.error && <p role="alert">{result.error}</p>}
-        <div className="subhead row">
-          <button
-            className="flat"
-            aria-expanded={!folded}
-            onClick={() =>
-              collapse(
-                folded ? fold.filter((i) => i !== t.id) : [...fold, t.id],
-              )
-            }
-          >
-            {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-            关联会话 {t.links.length}
-          </button>
-          <button
-            className="flat end"
-            onClick={() => {
-              show("links");
-              edit(t);
-            }}
-          >
-            ＋ 关联
-          </button>
-        </div>
-        {!folded && t.links.map((l) => link(t, l))}
-        {!folded && details(t)}
       </article>
     );
   }
@@ -840,7 +1070,18 @@ function App() {
       <header>
         <div className="row">
           <Columns3 size={21} />
-          <h1>任务工作台</h1>
+          <h1
+            title={
+              data.release
+                ? "Task Desk v" +
+                  data.release.version +
+                  " · " +
+                  data.release.id.slice(0, 8)
+                : undefined
+            }
+          >
+            任务工作台
+          </h1>
           <small>
             {data.live ? "实时同步" : chats.length ? "本地记录" : "本地工作区"}
           </small>
@@ -862,6 +1103,11 @@ function App() {
           </button>
         </div>
       </header>
+      {(updateError || data.release?.failed) && (
+        <p role="alert">
+          {updateError || "更新校验失败，正在使用上一个可用版本。"}
+        </p>
+      )}
       {previous && (
         <div className="undo" role="status">
           <span>已关闭「{previous.title}」</span>
@@ -874,6 +1120,20 @@ function App() {
             }
           >
             撤销
+          </button>
+        </div>
+      )}
+      {data.welcome && (
+        <Welcome
+          start={() => show("history")}
+          skip={() => void mutate("history", { action: "dismiss" })}
+        />
+      )}
+      {imported && (
+        <div role="status" className="row">
+          {imported}
+          <button className="flat" onClick={() => notifyImport("")}>
+            关闭
           </button>
         </div>
       )}
@@ -915,6 +1175,21 @@ function App() {
             search(e.target.value);
           }}
         />
+        <select
+          aria-label="任务类型筛选"
+          value={kindFilter}
+          onChange={(e) => {
+            select("");
+            setKindFilter(e.target.value);
+          }}
+        >
+          <option value="">全部类型</option>
+          {kinds.items.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.name}
+            </option>
+          ))}
+        </select>
         <small className={"end " + (wip > settings.limit ? "warn" : "")}>
           全局推进与验收 {wip} / {settings.limit}
         </small>
@@ -922,11 +1197,12 @@ function App() {
       {(data.error || error) && !draft && !modal && (
         <p role="alert">{error || data.error}</p>
       )}
-      {!tasks.length ? (
+      {!tasks.length && data.welcome ? null : !tasks.length ? (
         <section className="empty">
           <Layers size={32} />
           <h2>从一个任务开始</h2>
           <p>新建主会话或在历史主会话中再次发言后，任务会自动出现在这里。</p>
+          <button onClick={() => show("history")}>导入历史会话</button>
           <button onClick={create}>创建任务并关联会话</button>
         </section>
       ) : tab === "board" ? (
@@ -1001,6 +1277,34 @@ function App() {
           {!counts[tab] && <p className="hint">当前视图暂无内容</p>}
         </div>
       )}
+      {chatDraft && (
+        <NewChat
+          {...chatDraft}
+          sources={(tasks.find((t) => t.id === chatDraft.id)?.links ?? []).map(
+            (l) => {
+              const c = byId.get(l.id);
+              return {
+                id: l.id,
+                name:
+                  l.alias ||
+                  results[chatDraft.id]?.answer?.threads.find(
+                    (a) => a.id === l.id,
+                  )?.title ||
+                  c?.title ||
+                  "未同步会话",
+                state: c?.state,
+                updated: c?.lastActivity ?? c?.updated,
+                cwd: c?.cwd,
+              };
+            },
+          )}
+          onLinked={() => {
+            collapse((prev) => prev.filter((id) => id !== chatDraft.id));
+            void refresh();
+          }}
+          close={() => newChat(undefined)}
+        />
+      )}
       {peek && <Peek {...peek} />}
       {draft && (
         <Editor
@@ -1016,9 +1320,28 @@ function App() {
           }
         />
       )}
+      {modal === "history" && (
+        <ImportHistory
+          data={data}
+          close={close}
+          done={(r) => {
+            close();
+            view("board");
+            scope("");
+            search("");
+            setKindFilter("");
+            select("");
+            notifyImport(
+              "已将 " + r.chats + " 条会话关联到 " + r.tasks + " 个任务",
+            );
+            void refresh();
+          }}
+        />
+      )}
       {modal === "usage" && <Usage close={close} />}
       {modal === "options" && (
         <Options
+          onHistory={() => show("history")}
           data={data}
           changeKinds={changeKinds}
           save={(s) => mutate("settings", s)}
@@ -1050,6 +1373,7 @@ function App() {
                     );
                     select("");
                     scope("");
+                    setKindFilter("");
                     search("");
                   },
                 );
@@ -1123,4 +1447,8 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+registerView((node) => {
+  const root = createRoot(node);
+  flushSync(() => root.render(<App />));
+  return () => root.unmount();
+});

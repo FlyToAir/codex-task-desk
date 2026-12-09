@@ -1,19 +1,25 @@
 import React, { useState } from "react";
 import {
+  MessageSquarePlus,
+  Settings2,
   Sparkles,
   ArrowUpRight,
-  Check,
   Plus,
-  ListTodo,
   StickyNote,
   Trash2,
-  X,
 } from "lucide-react";
 import { suggestionsFor, completionsFor } from "../suggestions";
 import type { CachedAnswer, Conversation, Task, Todo } from "../model";
 
 type Edit = { id: string; value: string; original: Task };
 export function TaskNotes({
+  tools,
+  meta,
+  progress,
+  onNewChat,
+  onSettings,
+  onSummarize,
+  summarizing,
   task,
   answer,
   chats,
@@ -21,6 +27,13 @@ export function TaskNotes({
   busy,
   save,
 }: {
+  tools: React.ReactNode;
+  meta: React.ReactNode;
+  progress: React.ReactNode;
+  onNewChat?: (seed: string) => void;
+  onSettings: () => void;
+  onSummarize?: () => void;
+  summarizing: boolean;
   task: Task;
   answer?: CachedAnswer;
   chats: Map<string, Conversation>;
@@ -29,7 +42,7 @@ export function TaskNotes({
   save: (value: Task, after?: () => void) => void;
 }) {
   const [editor, edit] = useState<Edit>();
-  const [expanded, expand] = useState(false);
+
   const todos = task.todos ?? [];
   const pending = todos.filter((t) => !t.done);
   const completed = todos.filter((t) => t.done);
@@ -37,9 +50,6 @@ export function TaskNotes({
   const completions = completionsFor(task, answer).filter(
     (c) => chats.get(c.threadId)?.turn === c.turn,
   );
-  const hiddenCount = pending
-    .slice(3)
-    .filter((t) => !completions.some((c) => c.todoId === t.id)).length;
   const editable = !editor && !busy;
   function source(id: string) {
     if (!id) return <small>来自历史整理</small>;
@@ -60,7 +70,7 @@ export function TaskNotes({
       text,
       done: false,
     }));
-    save({ ...task, todos: [...todos, ...added] }, () => expand(true));
+    save({ ...task, todos: [...todos, ...added] });
   }
   function toggle(t: Todo) {
     save({
@@ -122,25 +132,37 @@ export function TaskNotes({
   function begin(id: string, value = "") {
     edit({ id, value, original: task });
   }
-  function submit() {
+  function submit(after?: () => void) {
     if (!editor || busy) return;
     const text = editor.value.trim();
     const original = editor.original;
+    const previous = note
+      ? original.note
+      : original.todos?.find((t) => t.id === editor.id)?.text;
+    if (text === (previous ?? "").trim() || (!note && !text)) {
+      edit(undefined);
+      after?.();
+      return;
+    }
     if (note) {
       save({ ...original, note: text }, () => edit(undefined));
-    } else if (text) {
+    } else {
       const list = original.todos ?? [];
       const next =
         editor.id === "new"
           ? [...list, { id: crypto.randomUUID(), done: false, text }]
           : list.map((t) => (t.id === editor.id ? { ...t, text } : t));
-      save({ ...original, todos: next }, () => edit(undefined));
+      save({ ...original, todos: next }, () => {
+        edit(undefined);
+        after?.();
+      });
     }
   }
   function form() {
     if (!editor) return null;
     const props = {
       autoFocus: true,
+      readOnly: busy,
       value: editor.value,
       onChange: (
         e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
@@ -149,6 +171,9 @@ export function TaskNotes({
     return (
       <form
         className="note-editor"
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) submit();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -177,45 +202,57 @@ export function TaskNotes({
             aria-label="待办内容"
             placeholder="接下来要做什么？"
             maxLength={500}
-            required
           />
         )}
-        <button
-          type="submit"
-          disabled={busy || (!note && !editor.value.trim())}
-          aria-label={note ? "保存备注" : "保存待办"}
-        >
-          <Check size={15} />
-        </button>
+        {editor.id !== "new" &&
+          !note &&
+          todoTools(editor.id, editor.value, editor.original, true)}
+      </form>
+    );
+  }
+  function todoTools(
+    id: string,
+    text: string,
+    original: Task,
+    editing = false,
+  ) {
+    const disabled = busy || (!!editor && !editing);
+    return (
+      <span className="todo-tools">
         <button
           type="button"
-          disabled={busy}
-          aria-label="取消输入"
-          onClick={() => edit(undefined)}
+          className="todo-remove"
+          disabled={disabled}
+          aria-label="删除待办"
+          title="删除待办"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() =>
+            save(
+              {
+                ...original,
+                todos: original.todos?.filter((t) => t.id !== id),
+              },
+              () => edit(undefined),
+            )
+          }
         >
-          <X size={15} />
+          <Trash2 size={14} />
         </button>
-        {editor.id !== "new" && !note && (
+        {onNewChat && (
           <button
             type="button"
-            disabled={busy}
-            aria-label="删除待办"
+            className="todo-chat"
+            disabled={disabled || !text.trim()}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() =>
-              save(
-                {
-                  ...editor.original,
-                  todos: editor.original.todos?.filter(
-                    (t) => t.id !== editor.id,
-                  ),
-                },
-                () => edit(undefined),
-              )
+              editing ? submit(() => onNewChat(text.trim())) : onNewChat(text)
             }
           >
-            <Trash2 size={14} />
+            <MessageSquarePlus size={14} />
+            新会话
           </button>
         )}
-      </form>
+      </span>
     );
   }
   function item(t: Todo) {
@@ -241,6 +278,7 @@ export function TaskNotes({
               >
                 {t.text}
               </button>
+              {todoTools(t.id, t.text, task)}
             </>
           )}
         </div>
@@ -284,74 +322,87 @@ export function TaskNotes({
     );
   }
   return (
-    <div className="task-notes" onDragStart={(e) => e.stopPropagation()}>
-      <div className="row">
-        {todos.length > 0 && (
-          <button
-            className="flat todo-count"
-            disabled={!!editor}
-            aria-expanded={expanded}
-            onClick={() => expand(!expanded)}
-          >
-            <ListTodo size={14} />
-            {pending.length ? "待办 " + pending.length : "全部完成"} ·{" "}
-            {completed.length}/{todos.length}
-            {expanded ? " 收起" : ""}
-          </button>
-        )}
-        {!editor && todos.length < 200 && (
-          <button className="flat" disabled={busy} onClick={() => begin("new")}>
-            <Plus size={13} />
-            添加待办
-          </button>
-        )}
-        {!task.note && !editor && (
-          <button
-            className="flat"
-            disabled={busy}
-            onClick={() => begin("note")}
-          >
-            <StickyNote size={13} />
-            添加备注
-          </button>
-        )}
+    <div className="task-notes">
+      <div className="pending-list">
+        {pending.map(item)}
+        {completed.map(item)}
       </div>
-      {(expanded
-        ? pending
-        : pending.filter(
-            (t, i) => i < 3 || completions.some((c) => c.todoId === t.id),
-          )
-      ).map(item)}
-      {!expanded && hiddenCount > 0 && (
-        <button className="flat" onClick={() => expand(true)}>
-          还有 {hiddenCount} 项待办
-        </button>
-      )}
       {editor?.id === "new" && form()}
-      {completed.length > 0 &&
-        (expanded ? (
-          <>{completed.map(item)}</>
-        ) : (
-          <button
-            className="flat completed-toggle"
-            onClick={() => expand(true)}
-          >
-            查看已完成 {completed.length} 项
-          </button>
-        ))}
       {suggestionList()}
       {note
         ? form()
         : task.note && (
             <button
               className="flat note-text"
+              title="编辑备注"
               disabled={busy || !!editor}
               onClick={() => begin("note", task.note)}
             >
-              <StickyNote size={13} />
+              <span className="note-label">
+                <StickyNote size={13} />
+              </span>
               <span>{task.note}</span>
             </button>
           )}
+      <div className="row meta">
+        {meta}
+        <div className="row note-actions">
+          {" "}
+          {!editor && todos.length < 200 && (
+            <button
+              className="flat"
+              title="添加待办"
+              aria-label="添加待办"
+              disabled={busy}
+              onClick={() => begin("new")}
+            >
+              <Plus size={13} />
+            </button>
+          )}
+          {tools}
+        </div>
+        <div className="row primary-tools">
+          {onNewChat && (
+            <button
+              className="flat new-task-chat"
+              disabled={busy || !!editor}
+              onClick={() => onNewChat("")}
+            >
+              <MessageSquarePlus size={14} />
+              新会话
+            </button>
+          )}
+          {onSummarize && (
+            <button
+              className="flat"
+              disabled={busy || !!editor || summarizing}
+              onClick={onSummarize}
+            >
+              <Sparkles size={14} />
+              AI 整理
+            </button>
+          )}
+          {!task.note && !note && (
+            <button
+              className="flat"
+              disabled={busy || !!editor}
+              onClick={() => begin("note")}
+            >
+              <StickyNote size={14} />
+              备注
+            </button>
+          )}
+          <button
+            className="flat task-edit"
+            disabled={busy || !!editor}
+            onClick={onSettings}
+          >
+            <Settings2 size={14} />
+            设置
+          </button>
+        </div>
+        {progress}
+      </div>
     </div>
   );
 }

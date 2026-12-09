@@ -7,6 +7,10 @@
   --bg: light-dark(#f6f7f9, #191b1f);
   --paper: light-dark(#fff, #22252a);
   --ink: light-dark(#1e252e, #e8ebef);
+  --heading: light-dark(#141923, #f6f8fc);
+  --body-text: light-dark(#384150, #d5dce6);
+
+  --note-ink: light-dark(#75531e, #ebc184);
   --sub: light-dark(#626b76, #adb5c0);
   --line: light-dark(#dde1e6, #393f48);
   --tint: light-dark(#e9efff, #2b3755);
@@ -138,6 +142,10 @@ nav small {
 .end {
   margin-left: auto;
 }
+.filters select {
+  max-width: min(210px, 100%);
+  text-overflow: ellipsis;
+}
 .filters input {
   width: 230px;
 }
@@ -196,8 +204,8 @@ article.current {
 }
 button.flat.quick-kind {
   font-size: inherit;
-  color: var(--sub);
-  max-width: 55%;
+  color: var(--accent);
+  max-width: 48%;
   flex-wrap: nowrap;
   padding: 2px 4px;
   margin-left: -4px;
@@ -206,6 +214,13 @@ button.flat.quick-kind {
 button.quick-kind:has(+ .kind-menu:popover-open) {
   color: var(--accent);
   background: var(--tint);
+}
+
+.meta .project-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 32%;
 }
 .quick-kind span {
   overflow: hidden;
@@ -218,7 +233,7 @@ button.quick-kind:has(+ .kind-menu:popover-open) {
   flex: none;
 }
 .task-heading {
-  min-height: 36px;
+  min-height: 30px;
 }
 .task-heading button.title {
   flex: 1;
@@ -240,12 +255,15 @@ button.quick-kind:has(+ .kind-menu:popover-open) {
   font-weight: 600;
 }
 article button.title {
-  padding: 6px 0;
+  padding: 2px 0;
   text-align: left;
   justify-content: flex-start;
   width: 100%;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  color: var(--heading);
+  line-height: 1.45;
+  font-weight: 700;
+  letter-spacing: 0.005em;
 }
 .badges {
   display: flex;
@@ -264,22 +282,72 @@ p {
   margin: 6px 0;
   overflow-wrap: anywhere;
 }
+.summary {
+  margin: 6px 0;
+}
+.summary-label {
+  font-size: 12px;
+  color: var(--green);
+  font-weight: 600;
+  margin-right: 4px;
+}
 .summary summary {
+  font-size: 13px;
+  line-height: 1.65;
   cursor: pointer;
   color: var(--sub);
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.subhead {
-  border-top: 1px solid var(--line);
-  margin: 9px 0 3px;
-  padding-top: 5px;
+.conversation-group {
+  background: light-dark(#f0f3f8, #191d23);
+  border-radius: 9px;
+  padding: 1px 3px;
+  margin: 9px 0 10px;
 }
-.subhead button.flat {
-  font-size: 12px;
-  color: var(--sub);
+.conversation-group .thread + .thread {
+  position: relative;
+}
+.conversation-group .thread + .thread::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto 36px;
+  height: 1px;
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+}
+.conversation-group .thread button.flat:first-child {
+  padding: 9px 0 9px 11px;
+  gap: 10px;
+  min-height: 42px;
+}
+.conversation-group .thread-name {
+  font-size: 15.5px;
+  font-weight: 450;
+  color: light-dark(#263a56, #d9e3f5);
+}
+.thread button.thread-jump {
+  flex: none;
+  padding: 7px 10px;
+}
+.thread-jump:is(:hover, :focus-visible) .thread-state {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.conversation-group .thread .chat-progress {
+  display: none;
+}
+.thread-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.thread .thread-state svg {
+  color: currentColor;
 }
 .thread {
   display: flex;
@@ -293,7 +361,9 @@ p {
   justify-content: start;
   gap: 6px;
 }
-.thread span {
+.thread-copy,
+.thread-name {
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -308,23 +378,19 @@ p {
   background: var(--tint);
 }
 [data-state="结束未读"] {
-  color: var(--accent);
-  font-weight: 600;
-}
-[data-state="结束未读"]::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  border-radius: 50%;
-  margin-right: 5px;
-  vertical-align: 2px;
+  color: light-dark(#0054c7, #48c4ff);
+  font-weight: 700;
 }
 [data-state="待用户输入"],
-[data-state="待操作确认"],
+[data-state="待操作确认"] {
+  color: light-dark(#994600, #ffb52e);
+  font-weight: 700;
+}
 [data-state="已中断"],
-[data-state="执行失败"],
+[data-state="执行失败"] {
+  color: light-dark(#c2163b, #ff808e);
+  font-weight: 700;
+}
 .warn,
 [role="alert"] {
   color: var(--alert);
@@ -409,7 +475,7 @@ p {
 }
 article button.title:hover:not(:disabled) {
   background: transparent;
-  color: var(--ink);
+  color: var(--heading);
 }
 .messages {
   display: grid;
@@ -722,7 +788,7 @@ main {
 }
 .task-notes {
   cursor: auto;
-  margin-top: 5px;
+  margin-top: 4px;
 }
 .task-notes button.flat {
   padding: 3px 4px;
@@ -739,31 +805,147 @@ main {
   overflow-wrap: anywhere;
 }
 .task-notes button.note-text {
-  align-items: baseline;
+  align-items: flex-start;
   flex-wrap: nowrap;
-  margin-bottom: 4px;
+  width: 100%;
+  padding: 2px 0;
+  font-size: 12px;
+  color: light-dark(#756042, #c7b493);
+  line-height: 1.6;
+  gap: 8px;
+}
+.pending-list:not(:empty) ~ button.note-text {
+  margin-top: 5px;
+}
+.note-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 19px;
 }
 .note-text svg {
   flex: none;
-  color: var(--sub);
+  color: var(--note-ink);
 }
-.task-notes button.todo-count {
+.primary-tools {
+  margin-left: auto;
+  gap: 4px;
+}
+.primary-tools button.flat {
+  border: 0;
+  gap: 4px;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+.primary-tools button.flat:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--tint);
+}
+.note-actions {
+  gap: 2px;
+  margin-inline: auto;
+}
+article {
+  container-type: inline-size;
+}
+.meta {
+  margin-top: 7px;
+  gap: 4px;
+}
+.meta > button.flat:is(.quick-kind, .quick-progress):not(:hover) {
+  color: var(--sub);
+  background: transparent;
+  padding-inline: 0;
+  margin-block: 0;
+}
+.meta .quick-progress {
+  margin-left: auto;
+  max-width: 40%;
+}
+.meta .quick-progress span:last-of-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta .progress-origin {
+  font-size: 11px;
+}
+.note-actions button.flat {
+  border: 0;
+  padding: 4px;
+  gap: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  article:not(:hover):not(:focus-within):has(.conversation-group)
+    .note-actions {
+    opacity: 0;
+  }
+}
+.badges:empty {
+  display: none;
+}
+.pending-list .todo-line button.flat {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  padding: 2px 0;
+  color: var(--body-text);
+}
+.pending-list .todo-line button.flat:hover {
+  color: var(--heading);
+  text-decoration: underline;
+  text-decoration-color: var(--sub);
+  text-underline-offset: 3px;
+  background: transparent;
+}
+.note-actions > button.flat:first-child {
+  padding-left: 0;
+}
+.thread button.flat:first-child {
+  font-size: 13px;
+  padding-block: 6px;
+  gap: 8px;
+}
+.thread button.flat > svg {
   color: var(--accent);
 }
+.thread:not(.conversation-group .thread) .thread-name {
+  color: var(--accent);
+  font-weight: 400;
+}
+.thread button:is(:hover, :focus-visible) .thread-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lanes > section > h2 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.lanes > section > h2 small {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.lanes > section:nth-child(2) > h2 svg {
+  color: var(--note-ink);
+}
+
 .todo-line,
 .note-editor {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 5px;
 }
 .todo-line input[type="checkbox"] {
   accent-color: var(--green);
   cursor: pointer;
   flex: none;
-  margin: 0 0 0 5px;
+  margin: 6px 3px 0 0;
+  width: 13px;
+  height: 13px;
 }
-.todo-line input:checked + button.flat {
+.pending-list .todo-line input:checked + button.flat {
   text-decoration: line-through;
+  font-weight: 400;
   color: var(--sub);
 }
 .note-editor {
@@ -889,4 +1071,164 @@ button.flat.quick-progress[data-unset="true"]:not(:hover) {
 }
 .suggestion-source svg {
   flex: none;
+}
+
+@container (max-width: 480px) {
+  .meta .note-actions {
+    order: 1;
+    margin: 0 0 0 auto;
+    justify-content: flex-end;
+  }
+  .meta .quick-progress {
+    margin-left: auto;
+  }
+  .conversation-group .thread button.flat:first-child {
+    gap: 6px;
+    padding-left: 6px;
+  }
+  .conversation-group .thread-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.todo-line > button.flat {
+  flex: 1;
+}
+.todo-line .todo-tools {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+}
+.todo-tools button {
+  border: 0;
+  gap: 4px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  padding: 4px;
+  color: var(--sub);
+  font-size: 12px;
+  background: transparent;
+}
+.todo-tools .todo-chat,
+.primary-tools .flat.new-task-chat {
+  color: var(--accent);
+}
+.todo-tools .todo-remove:hover {
+  color: var(--alert);
+}
+@media (hover: hover) and (pointer: fine) {
+  .todo-line:not(:hover):not(:focus-within) > .todo-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (hover: none) {
+  .todo-line > .todo-tools {
+    display: none;
+  }
+}
+.todo-line .note-editor {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.chat-path,
+.new-chat-form strong {
+  overflow-wrap: anywhere;
+}
+.chat-path {
+  color: var(--sub);
+  font-size: 13px;
+}
+.new-chat-form textarea {
+  resize: vertical;
+}
+.new-chat-form small {
+  display: block;
+  line-height: 1.6;
+}
+.new-chat-form footer {
+  margin-top: 14px;
+}
+.thread button.thread-rename,
+.thread button.thread-fork {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 5px 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .thread:not(:hover):not(:focus-within) button.thread-rename {
+    display: none;
+  }
+  .thread:not(:hover):not(:focus-within) button.thread-fork {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.chat-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.chat-modes button {
+  background: var(--bg);
+  padding: 9px 8px;
+}
+.chat-modes button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.chat-modes.workspace button {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 9px;
+  padding: 11px;
+}
+.chat-modes.workspace small {
+  margin-top: 2px;
+}
+.new-chat-form select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+@media (max-width: 440px) {
+  .chat-modes.workspace {
+    grid-template-columns: 1fr;
+  }
+  .thread button.thread-rename,
+  .thread button.thread-fork {
+    padding-inline: 2px;
+  }
+}
+
+.new-chat-form select[aria-invalid="true"] {
+  border-color: var(--alert);
+}
+.new-chat-form #chat-disabled-reason {
+  flex: 1 1 155px;
+  overflow-wrap: anywhere;
+}
+.new-chat-form .chat-submit {
+  display: inline-flex;
+}
+.new-chat-form .chat-submit[title] {
+  cursor: not-allowed;
+}
+.new-chat-form .chat-submit button:disabled {
+  pointer-events: none;
+}
+
+.thread input.thread-alias {
+  flex: 1;
+  margin: 3px 4px;
+  padding: 5px 7px;
+  font-size: 15px;
+  cursor: text;
+}
+.thread button.thread-rename {
+  white-space: nowrap;
 }
