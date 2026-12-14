@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { promisify } from "node:util";
 import { z } from "zod";
 import {
   answer,
@@ -35,12 +36,60 @@ export class CodexExec implements Summarizer {
   }
 }
 
+const exec = promisify(execFile);
+const disabledTools = ["apps", "plugins", "shell_tool", "hooks"].flatMap(
+  (feature) => ["--disable", feature],
+);
+
+async function handoffConfig(bin: string, cwd: string, signal: AbortSignal) {
+  try {
+    const { stdout } = await exec(
+      bin,
+      ["--disable", "apps", "--disable", "plugins", "mcp", "list", "--json"],
+      { cwd, signal, timeout: 5000, maxBuffer: 1024 * 1024 },
+    );
+    const servers = z.array(z.object({ name: z.string(), enabled: z.boolean() }))
+      .parse(JSON.parse(stdout));
+    return [
+      "--ignore-rules",
+      "-c", 'web_search="disabled"',
+      "-c", "project_doc_max_bytes=0",
+      "--disable", "unbounded_connection_retries",
+      ...servers.filter((server) => server.enabled).flatMap(({ name }) => {
+        if (!/^[\w-]+$/.test(name)) throw Error("unsupported MCP server name");
+        return ["-c", `mcp_servers.${name}.enabled=false`];
+      }),
+    ];
+  } catch {
+    signal.throwIfAborted();
+    throw Error("无法读取 Codex CLI 配置或禁用整理调用中的工具");
+  }
+}
+
+export class SummaryContextLimitError extends Error {}
+
+function handoffFailure(stdout: string, stderr: string) {
+  const log = stdout + "\n" + stderr;
+  if (/context_length_exceeded|context_window_exceeded|maximum context length|exceeds? (?:the )?(?:model'?s? )?context (?:window|length)|input is too long/i.test(log))
+    return new SummaryContextLimitError("当前模型的上下文不足");
+  if (/\b(?:401|403)\b|unauthori[sz]ed|invalid_api_key|invalid authentication/i.test(log))
+    return Error("当前 Codex 模型服务拒绝认证，请检查该服务的登录或 API 凭据");
+  if (/\b429\b|rate_limit_exceeded|insufficient_quota/i.test(log))
+    return Error("当前 Codex 模型服务限流或额度不足，请稍后重试");
+  if (/model_not_found|model .* is not supported/i.test(log))
+    return Error("当前模型服务不支持所选模型，请在「AI 整理」中更换模型");
+  return Error("Codex 模型调用失败，请检查当前模型服务");
+}
+
 export async function runStructured<S extends z.ZodType>(
   schema: S,
   prompt: string,
   options: Settings,
   meter?: (tokens: Tokens | null) => void,
+  handoff?: { signal: AbortSignal },
 ): Promise<z.output<S>> {
+  const signal = handoff?.signal;
+  signal?.throwIfAborted();
   const dir = await mkdtemp(join(tmpdir(), "task-desk-"));
   try {
     await writeFile(
@@ -49,10 +98,14 @@ export async function runStructured<S extends z.ZodType>(
     );
     const bin =
       [
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
         "/opt/homebrew/bin/codex",
         "/usr/local/bin/codex",
         "/Applications/Codex.app/Contents/Resources/codex",
       ].find((p) => existsSync(p)) ?? "codex";
+    const config = handoff
+      ? await handoffConfig(bin, dir, handoff.signal)
+      : ["--ignore-user-config"];
     const args = [
       "exec",
       "--ephemeral",
@@ -60,15 +113,8 @@ export async function runStructured<S extends z.ZodType>(
       "--skip-git-repo-check",
       "--sandbox",
       "read-only",
-      "--ignore-user-config",
-      "--disable",
-      "apps",
-      "--disable",
-      "plugins",
-      "--disable",
-      "shell_tool",
-      "--disable",
-      "hooks",
+      ...config,
+      ...disabledTools,
       "-c",
       "model_reasoning_effort=" + options.effort,
       ...(options.model ? ["--model", options.model] : []),
@@ -79,24 +125,31 @@ export async function runStructured<S extends z.ZodType>(
       "-",
     ];
     await new Promise<void>((resolve, reject) => {
+      signal?.throwIfAborted();
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+      const stop = () => {
+        child.kill();
+        killTimer = setTimeout(() => child.kill("SIGKILL"), 2000);
+        killTimer.unref();
+      };
       const child = execFile(
         bin,
         args,
         { cwd: dir, timeout: 110000, maxBuffer: 1024 * 1024 },
-        (error, stdout) => {
+        (error, stdout, stderr) => {
+          signal?.removeEventListener("abort", stop);
+          clearTimeout(killTimer);
           meter?.(parseUsage(stdout));
+          if (signal?.aborted) return reject(signal.reason);
           if (!error) return resolve();
-          reject(
-            Error(
-              error.code === "ENOENT"
-                ? "找不到 Codex CLI"
-                : error.killed
-                  ? "整理超时，请重试"
-                  : "Codex 调用失败，请检查 CLI 登录、额度和模型设置",
-            ),
-          );
+          if (error.code === "ENOENT") return reject(Error("找不到 Codex CLI"));
+          if (error.killed) return reject(Error("整理超时，请重试"));
+          reject(handoff
+            ? handoffFailure(stdout, stderr)
+            : Error("Codex 调用失败，请检查 CLI 登录、额度和模型设置"));
         },
       );
+      signal?.addEventListener("abort", stop, { once: true });
       child.stdin?.on("error", () => {});
       child.stdin?.end(prompt);
     });

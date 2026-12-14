@@ -6,7 +6,9 @@ export type Rpc = (method: string, params: object) => Promise<unknown>;
 export async function withServer<T>(
   home: string,
   work: (rpc: Rpc) => Promise<T>,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   const bin =
     [
       "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
@@ -31,6 +33,11 @@ export async function withServer<T>(
     for (const p of pending.values()) p.reject(Error(message));
     pending.clear();
   };
+  const abort = () => {
+    stop("已停止检查来源会话");
+    child.kill();
+  };
+  signal?.addEventListener("abort", abort, { once: true });
   child.on("error", () => stop("无法启动 Codex App Server，请检查桌面端版本"));
   child.stdin.on("error", () => stop("Codex 管道已关闭"));
   lines.on("close", () => stop("Codex 服务已退出，请先刷新看板核对结果"));
@@ -77,6 +84,7 @@ export async function withServer<T>(
     send({ method: "initialized", params: {} });
     return await work(rpc);
   } finally {
+    signal?.removeEventListener("abort", abort);
     clearTimeout(timer);
     child.stdin.end();
     const kill = setTimeout(() => child.kill(), 2000);

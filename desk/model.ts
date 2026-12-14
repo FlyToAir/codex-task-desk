@@ -7,10 +7,17 @@ export const stages = {
   done: "已关闭",
 };
 export type Stage = keyof typeof stages;
+export const todoPriorities = {
+  urgent: "紧急",
+  high: "高优先级",
+  normal: "普通",
+} as const;
 const todo = z.object({
   id: z.string().uuid(),
   text: z.string().trim().min(1).max(500),
   done: z.boolean(),
+  priority: z.enum(["urgent", "high", "normal"]).optional(),
+  due: z.union([z.literal(""), z.iso.date()]).optional(),
 });
 export type Todo = z.infer<typeof todo>;
 export const taskSchema = z
@@ -18,6 +25,19 @@ export const taskSchema = z
     id: z.string().uuid(),
     version: z.number().int().nonnegative(),
     title: z.string().trim().min(1).max(120),
+    source: z
+      .discriminatedUnion("platform", [
+        z.object({
+          platform: z.literal("jira"),
+          id: z.string().regex(/^[A-Z][A-Z0-9_]*-[0-9]+$/),
+        }),
+        z.object({
+          platform: z.literal("requirement"),
+          id: z.string().regex(/^[0-9]+$/),
+        }),
+      ])
+      .nullable()
+      .optional(),
     project: z.string().trim().min(1).max(80),
     progress: z.string().min(1).max(64).nullable().optional(),
     kind: z.string().min(1).max(64),
@@ -159,7 +179,23 @@ export function signals(
     reasons.add("待定下一步");
   return [...reasons];
 }
+export const shortcutModifiers = {
+  option: "⌥⌘",
+  shift: "⇧⌘",
+  control: "⌃⌘",
+  optionShift: "⌥⇧⌘",
+  controlOption: "⌃⌥⌘",
+  controlShift: "⌃⇧⌘",
+  controlOptionShift: "⌃⌥⇧⌘",
+} as const;
+export const shortcutSchema = z.object({
+  enabled: z.boolean(),
+  modifiers: z.enum(Object.keys(shortcutModifiers) as (keyof typeof shortcutModifiers)[]),
+  key: z.string().regex(/^[A-Z0-9]$/),
+});
+export const defaultShortcut = { enabled: true, modifiers: "option", key: "K" } as const;
 export const settingsSchema = z.object({
+  shortcut: shortcutSchema.optional(),
   model: z
     .string()
     .max(100)
@@ -171,16 +207,17 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Model = { slug: string; levels: string[] };
 export type Kinds = {
   version: number;
-  items: { id: string; name: string }[];
+  items: { id: string; name: string; color?: string }[];
   automatic: string;
 };
 export const kindChange = z.object({
   field: z.enum(["kind", "progress"]).optional(),
   version: z.number().int().nonnegative(),
-  action: z.enum(["add", "rename", "remove", "default"]),
+  action: z.enum(["add", "rename", "remove", "default", "color"]),
   id: z.string().optional(),
   name: z.string().trim().min(1).max(32).optional(),
   target: z.string().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   assign: z
     .object({ id: z.string().uuid(), version: z.number().int().positive() })
     .optional(),
@@ -188,9 +225,11 @@ export const kindChange = z.object({
 export type Change = z.infer<typeof kindChange>;
 export type DeskData = Snapshot & {
   welcome?: boolean;
+  ticketRules?: import("./ticket.js").TicketRules;
   release?: { version: string; id: string; ui: string; failed: boolean };
   kinds: Kinds;
   progress: Kinds;
   settings: Settings;
+  shortcutStatus?: "offline" | "upgrade" | "conflict" | "ready";
   models: Model[];
 };

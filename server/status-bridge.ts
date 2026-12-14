@@ -153,13 +153,14 @@ export class StatusBridge {
   }
   /** UI 心跳续租当前观察集合，宿主直接销毁面板后也会自动退订。 */
   private observeDesktop(threadIds: string[]) {
-    if (!this.desktop) return;
-    this.desktop.watch(threadIds);
+    if (!this.desktop) return [];
+    const added = this.desktop.watch(threadIds);
     clearTimeout(this.observationLease);
     if (threadIds.length) {
       this.observationLease = setTimeout(() => this.desktop?.watch([]), 15000);
       this.observationLease.unref();
     }
+    return added;
   }
 
   /** 从原窗口快照恢复状态与提问，历史索引继续由本地读取提供。 */
@@ -644,7 +645,10 @@ export class StatusBridge {
     selection: string | null = null,
     observedThreadIds?: string[],
   ): Promise<Snapshot> {
-    if (observedThreadIds !== undefined) this.observeDesktop(observedThreadIds);
+    const added =
+      observedThreadIds === undefined
+        ? []
+        : this.observeDesktop(observedThreadIds);
     const cached = this.cache;
     const hit =
       cached && cached.selection === selection && Date.now() - cached.at < 1000;
@@ -682,6 +686,7 @@ export class StatusBridge {
         });
       }),
     );
+    if (added.length) await this.desktop?.waitForSnapshots(added, 250);
     if (this.connection.state === "connected")
       for (const [id, mode] of this.modes) {
         const thread = threads.get(id);

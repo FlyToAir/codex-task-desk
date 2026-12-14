@@ -2,13 +2,30 @@ import { z } from "zod";
 import { taskSchema, kindChange, settingsSchema } from "../model.js";
 import { historyInput } from "../history.js";
 const id = z.string().uuid();
+const chatName = z.string().trim().max(120).optional();
 export const inputs = {
+  desk_handoff: z.object({
+    id,
+    source: id,
+    action: z.enum(["start", "status", "cancel", "draft"]),
+    force: z.boolean().optional(),
+    fingerprint: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    summary: z.string().trim().min(1).max(6000).optional(),
+    message: z.string().max(2000).optional(),
+    name: chatName,
+    workspace: z.enum(["shared", "worktree"]).optional(),
+    request: id.optional(),
+  }),
   desk_history: historyInput,
   desk_fork: z.object({
     id,
     source: id,
     workspace: z.enum(["shared", "worktree"]),
     message: z.string().max(2000),
+    name: chatName,
   }),
   desk_chat: z.object({
     id,

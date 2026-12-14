@@ -15,6 +15,17 @@ import {
   type Result,
 } from "../model.js";
 
+const defaultStatuses = [
+  "方案中",
+  "开发中",
+  "测试中",
+  "待发布",
+  "待切流",
+  "切流中",
+  "已发布",
+  "已完成",
+];
+
 export class Store {
   readonly db: DatabaseSync;
   readonly usage: UsageLog;
@@ -25,6 +36,8 @@ export class Store {
     this.db.exec(`PRAGMA busy_timeout=4000;
  CREATE TABLE IF NOT EXISTS fork_leases(task TEXT NOT NULL,source TEXT NOT NULL,lease TEXT PRIMARY KEY,expires INTEGER NOT NULL,UNIQUE(task,source));
  CREATE TABLE IF NOT EXISTS chat_drafts(token TEXT PRIMARY KEY,task TEXT NOT NULL,cwd TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS handoff_drafts(request TEXT PRIMARY KEY,task TEXT NOT NULL,source TEXT NOT NULL,payload TEXT NOT NULL,token TEXT NOT NULL,url TEXT,cwd TEXT,created INTEGER NOT NULL,state TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS chat_draft_names(token TEXT PRIMARY KEY,name TEXT NOT NULL,thread TEXT UNIQUE,expires INTEGER NOT NULL,retry INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY, seen INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL, updated INTEGER NOT NULL);
@@ -33,6 +46,23 @@ export class Store {
       .prepare("DELETE FROM chat_drafts WHERE created<?")
       .run(Date.now() - 86400000);
     this.usage = new UsageLog(this.db);
+  }
+  recordDraftName(token: string, name: string, now: number) {
+    this.db.prepare("DELETE FROM chat_draft_names WHERE expires<=?").run(now);
+    this.db.prepare("INSERT INTO chat_draft_names(token,name,expires) VALUES(?,?,?)")
+      .run(token, name, now + 86400000);
+  }
+  claimDraftName(now: number) {
+    return this.db.prepare(
+      `UPDATE chat_draft_names SET retry=?
+       WHERE token=(SELECT token FROM chat_draft_names
+                    WHERE thread IS NOT NULL AND retry<=? AND expires>?
+                    ORDER BY retry LIMIT 1)
+       RETURNING thread,name`,
+    ).get(now + 60000, now, now) as { thread: string; name: string } | undefined;
+  }
+  finishDraftName(thread: string) {
+    this.db.prepare("DELETE FROM chat_draft_names WHERE thread=?").run(thread);
   }
   baseline(installation: number) {
     this.db
@@ -123,6 +153,16 @@ export class Store {
       const mark = this.db.prepare(
         "INSERT INTO activity VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",
       );
+      const findDraft = this.db.prepare(`
+        SELECT task FROM chat_drafts AS draft
+        WHERE token=? AND created BETWEEN ? AND ? AND (
+          cwd=? OR EXISTS (
+            SELECT 1 FROM handoff_drafts AS handoff
+            WHERE handoff.token=draft.token AND handoff.task=draft.task
+              AND handoff.cwd=draft.cwd AND handoff.created=draft.created
+              AND handoff.state IN ('opening', 'opened')
+          )
+        )`);
       for (const e of [...events].sort((a, b) => a.at - b.at)) {
         // The desktop can index an empty draft before its first message arrives.
         if (
@@ -136,18 +176,18 @@ export class Store {
           continue;
         if (!mark.run(e.id, e.at).changes) continue;
         if (e.token && e.cwd && e.created) {
-          const draft = this.db
-            .prepare(
-              "SELECT task FROM chat_drafts WHERE token=? AND cwd=? AND created BETWEEN ? AND ?",
-            )
-            .get(e.token, e.cwd, e.created - 86400000, e.created);
+          // Codex can save a handoff in a different workspace than its deep link requested.
+          const draft = findDraft.get(e.token, e.created - 86400000, e.created, e.cwd);
           const target = tasks.find((t) => t.id === draft?.task);
           if (
             target &&
             target.links.length < 100 &&
             !tasks.some((t) => t.links.some((l) => l.id === e.id))
           ) {
-            target.links.push({ id: e.id, alias: "" });
+            const named = this.db.prepare(
+              "UPDATE chat_draft_names SET thread=?,expires=? WHERE token=? RETURNING name",
+            ).get(e.id, Date.now() + 86400000, e.token);
+            target.links.push({ id: e.id, alias: String(named?.name ?? "") });
             target.version++;
             this.db
               .prepare("DELETE FROM chat_drafts WHERE token=?")
@@ -231,23 +271,30 @@ export class Store {
     const row = this.db
       .prepare("SELECT body FROM preferences WHERE key=?")
       .get(field === "progress" ? "progress" : "kinds");
-    if (!row && field === "progress")
-      return {
-        version: 0,
-        automatic: "",
-        items: [
-          "需求分析",
-          "方案设计",
-          "排查中",
-          "已定位",
-          "开发中",
-          "联调中",
-          "测试中",
-          "待发布",
-          "上线观察",
-          "待确认",
-        ].map((name) => ({ id: name, name })),
-      };
+    if (field === "progress") {
+      const saved = row
+        ? (JSON.parse(String(row.body)) as Kinds & { statusCatalog?: number })
+        : undefined;
+      if (saved?.statusCatalog === 2) return saved;
+      const defaults = defaultStatuses.map((name) => ({ id: name, name }));
+      if (saved) {
+        const missing = defaults.filter(({ id, name }) =>
+          !saved.items.some((item) => item.id === id || item.name === name),
+        );
+        return { ...saved, items: [...saved.items, ...missing] };
+      }
+      // Before the status list was customized, tasks could store names from
+      // the old defaults directly. Keep any still assigned to a task.
+      const legacy = this.db
+        .prepare("SELECT DISTINCT json_extract(body, '$.progress') AS id FROM tasks")
+        .all()
+        .flatMap(({ id }) =>
+          typeof id === "string" && id && !defaultStatuses.includes(id)
+            ? [{ id, name: id }]
+            : [],
+        );
+      return { version: 0, automatic: "", items: [...defaults, ...legacy] };
+    }
     // 旧版任务的类型名称直接作为稳定 ID，改名时无需重写任务。
     return row
       ? JSON.parse(String(row.body))
@@ -266,19 +313,25 @@ export class Store {
       id,
       name,
       target,
+      color,
       assign,
       field = "kind",
     } = kindChange.parse(input);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const kinds = this.kinds(field);
-      const label = field === "progress" ? "进展" : "类型";
+      const label = field === "progress" ? "状态" : "类型";
       if (field === "progress" && action === "default")
-        throw Error("进展默认由 AI 判断");
+        throw Error("任务状态由用户选择");
       if (version !== kinds.version)
         throw Error(`${label}列表已更新，请重新操作`);
       const current = kinds.items.find((k) => k.id === id);
-      if (action === "add" || action === "rename") {
+      if (action === "color") {
+        if (field !== "progress" || !current || color === undefined)
+          throw Error("请选择任务状态和颜色");
+        if (color === null) delete current.color;
+        else current.color = color.toLowerCase();
+      } else if (action === "add" || action === "rename") {
         if (!name) throw Error(`请填写${label}名称`);
         if (
           kinds.items.some(
@@ -338,7 +391,7 @@ export class Store {
         .prepare("INSERT OR REPLACE INTO preferences VALUES(?,?)")
         .run(
           field === "progress" ? "progress" : "kinds",
-          JSON.stringify(kinds),
+          JSON.stringify(field === "progress" ? { ...kinds, statusCatalog: 2 } : kinds),
         );
       this.db.exec("COMMIT");
       return kinds;
@@ -358,7 +411,7 @@ export class Store {
   configure(options: Settings) {
     this.db
       .prepare("INSERT OR REPLACE INTO preferences VALUES('options',?)")
-      .run(JSON.stringify(settingsSchema.parse(options)));
+      .run(JSON.stringify(settingsSchema.parse({ ...this.settings(), ...options })));
   }
   tasks(): Task[] {
     return (
@@ -409,16 +462,25 @@ export class Store {
         (action !== "accept" || old?.stage !== "review" || value.block.trim())
       )
         throw Error("请先解除阻塞，再从待验收确认关闭");
+      if (value.source === undefined && old?.source !== undefined)
+        value.source = old.source;
       if (value.progress === undefined && old?.progress)
         value.progress = old.progress;
       if (
         value.progress &&
         !this.kinds("progress").items.some((k) => k.id === value.progress)
       )
-        throw Error("进展已删除，请重新选择");
+        throw Error("任务状态已删除，请重新选择");
       value.ignoredSuggestions ??= old?.ignoredSuggestions;
       value.keptOpen ??= old?.keptOpen;
-      if (value.todos === undefined && old?.todos) value.todos = old.todos;
+      if (old?.todos) {
+        const previous = new Map(old.todos.map((todo) => [todo.id, todo]));
+        value.todos = value.todos?.map((todo) => ({
+          ...todo,
+          priority: todo.priority ?? previous.get(todo.id)?.priority,
+          due: todo.due ?? previous.get(todo.id)?.due,
+        })) ?? old.todos;
+      }
       if (validateOnly) {
         this.db.exec("ROLLBACK");
         return value;

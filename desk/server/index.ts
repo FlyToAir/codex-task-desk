@@ -120,6 +120,7 @@ const handle = serveStdio(
       },
     );
     const labels: Record<Method, string> = {
+      desk_handoff: "生成交接摘要或打开摘要续聊草稿",
       desk_history: "预览与导入历史主会话",
       desk_fork: "创建并关联原生聊天分支",
       desk_chat: "选择工作目录或打开任务会话草稿",
@@ -130,7 +131,7 @@ const handle = serveStdio(
       desk_save: "保存任务",
       desk_merge: "归并关联会话",
       desk_kind: "管理任务类型",
-      desk_settings: "保存整理设置",
+      desk_settings: "保存工作台设置",
       desk_summarize: "整理任务",
     };
     for (const name of Object.keys(inputs) as Method[]) {

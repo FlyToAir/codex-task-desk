@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { readLocalData } from "../../server/local-data.js";
 import { privateSocket, withDesktop } from "../server/desktop-title.js";
 import { Alerts, collect, priority } from "./events.js";
-import { taskSchema } from "../model.js";
+import { defaultShortcut, shortcutSchema, taskSchema } from "../model.js";
 import type { Thread } from "../../shared/types.js";
 import { z } from "zod";
 const home = process.env.CODEX_HOME || join(homedir(), ".codex");
@@ -78,13 +78,21 @@ function records() {
             titles.set(task.id + "/" + c.id, c.title);
       } catch {}
     }
-    return { tasks, titles };
+    const body = db.prepare("SELECT body FROM preferences WHERE key='options'").get()?.body;
+    let shortcut = defaultShortcut as z.infer<typeof shortcutSchema>;
+    try {
+      if (typeof body === "string")
+        shortcut = shortcutSchema.parse(JSON.parse(body).shortcut);
+    } catch {
+      // Installations created before shortcut settings use the default.
+    }
+    return { tasks, titles, shortcut };
   } finally {
     db.close();
   }
 }
 async function sample() {
-  const { tasks, titles } = records();
+  const { tasks, titles, shortcut } = records();
   const ids = [...new Set(tasks.flatMap((t) => t.links.map((l) => l.id)))];
   const data = await readLocalData(home, null, ids);
   if (data.metadataError) throw Error("index");
@@ -93,6 +101,7 @@ async function sample() {
   const items = all.filter((t) => priority.includes(t.state));
   return {
     items,
+    shortcut,
     alerts: alerts.tick(all, Date.now()),
     connected,
     error: false,

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { registerView, updateView } from "./upgrade";
+import { registerView, retryViewUpdate, updateView } from "./upgrade";
 import { createRoot } from "react-dom/client";
 import {
   CircleHelp,
@@ -24,6 +24,7 @@ import {
   GripVertical,
   CalendarClock,
   Layers,
+  Palette,
   ClipboardCheck,
   RefreshCw,
 } from "lucide-react";
@@ -41,9 +42,12 @@ import { Welcome, ImportHistory } from "./history";
 import { Usage } from "./usage";
 import { NewChat } from "./new-chat";
 import { TaskNotes } from "./task-notes";
-import { Editor, Options, Modal, showProgressControls } from "./forms";
-import { call, jump, observeInbox } from "./client";
+import { Editor, KindManager, Options, Modal } from "./forms";
+import { call, jump, openTicket, observeInbox } from "./client";
+import { ticketTitle, ticketLink, sourceOf, sourceLabels } from "../ticket";
 import { Peek, Preview } from "./preview";
+import { CopyChatId } from "./copy-chat-id";
+import { statusColor, statusColorStyle } from "./status-color";
 import "./style.css";
 
 const tabs = {
@@ -110,6 +114,10 @@ function App() {
   const [updateError, setUpdateError] = useState("");
   const viewState = useRef<Resume | undefined>(undefined);
   const locked = useRef(false);
+  const mounted = useRef(false);
+  const targetUi = data?.release?.ui;
+  const targetUiRef = useRef(targetUi);
+  targetUiRef.current = targetUi;
   locked.current = !!(
     chatDraft ||
     modal ||
@@ -133,18 +141,21 @@ function App() {
       fold,
     };
   useEffect(() => {
-    const hash = data?.release?.ui;
-    if (!hash) return;
-    let cancelled = false;
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!targetUi) return;
     const available = () => {
       if (
-        cancelled ||
+        !mounted.current ||
+        targetUiRef.current !== targetUi ||
         locked.current ||
         writing.current ||
         reading.current ||
         document.hidden ||
         document.querySelector(
-          "dialog[open],:popover-open,.note-editor,.rename,details[open]",
+          "dialog[open],:popover-open,.note-editor,.todo-properties,.rename",
         ) ||
         document.activeElement?.matches(
           "input,textarea,select,[contenteditable]",
@@ -154,13 +165,10 @@ function App() {
       window.taskDeskResume = viewState.current;
       return true;
     };
-    void updateView(hash, available).catch((e) => {
-      if (!cancelled) setUpdateError(e.message);
+    void updateView(targetUi, available).catch((e) => {
+      if (mounted.current && targetUiRef.current === targetUi) setUpdateError(e.message);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [data, modal, draft, rename, aliasEdit, busy, over, undo, peek]);
+  }, [targetUi, data, chatDraft, modal, draft, rename, aliasEdit, busy, over, undo, peek]);
   const hoverTimer = useRef<number | undefined>(undefined);
   const lastScroll = useRef(-Infinity);
   function dismissPreview() {
@@ -225,12 +233,31 @@ function App() {
     [],
   );
   useEffect(() => {
-    if (!initial) void refresh();
-    const poll = setInterval(() => {
-      if (!document.hidden && !writing.current && !reading.current)
+    let visible = true;
+    function refreshVisible() {
+      if (visible && !document.hidden && !writing.current && !reading.current)
         void refresh();
-    }, 5000);
-    return () => clearInterval(poll);
+    }
+    // The desktop can keep the iframe mounted when leaving the board.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry) return;
+      const revealed = !visible && entry.isIntersecting;
+      visible = entry.isIntersecting;
+      if (revealed) refreshVisible();
+    });
+    observer.observe(document.documentElement);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("focus", refreshVisible);
+    window.addEventListener("pageshow", refreshVisible);
+    refreshVisible();
+    const poll = setInterval(refreshVisible, 5000);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("focus", refreshVisible);
+      window.removeEventListener("pageshow", refreshVisible);
+      clearInterval(poll);
+    };
   }, []);
   useEffect(() => {
     if (!undo.length) return;
@@ -298,6 +325,12 @@ function App() {
     today = dateKey();
   const matches = (s: string) =>
     s.toLowerCase().includes(text.trim().toLowerCase());
+  function sourceSearch(t: Task) {
+    const source = sourceOf(t);
+    return source
+      ? [source.id, source.platform, sourceLabels[source.platform]].join(" ")
+      : "";
+  }
   const visible = tasks.filter(
     (t) =>
       (!project || project === t.project) &&
@@ -305,6 +338,7 @@ function App() {
       matches(
         [
           t.title,
+          sourceSearch(t),
           t.project,
           kindName(t.kind),
           progressName(t.progress ?? results[t.id]?.answer?.progress),
@@ -379,6 +413,10 @@ function App() {
         task: {
           ...original,
           title,
+          source:
+            original.source === undefined && !ticketTitle(title)
+              ? (sourceOf(original) ?? undefined)
+              : original.source,
         },
       },
       () => setRename(undefined),
@@ -461,6 +499,7 @@ function App() {
   function link(t: Task, l: Task["links"][number]) {
     const c = byId.get(l.id),
       ai = results[t.id]?.answer?.threads.find((x) => x.id === l.id);
+    const state = c?.state ?? "状态未知";
     const display = l.alias || ai?.title || c?.title || "未同步会话";
     const editing = aliasEdit?.task.id === t.id && aliasEdit.id === l.id;
     function editAlias() {
@@ -480,13 +519,14 @@ function App() {
           已中断: CirclePause,
           执行失败: CircleAlert,
         } as Record<string, typeof Mail>
-      )[c?.state ?? ""] ?? CircleHelp;
+      )[state] ?? CircleHelp;
     return (
       <div
         key={l.id}
         className={
           "thread " + (selected === t.id && thread === l.id ? "selected" : "")
         }
+        data-session-state={state}
         onPointerLeave={dismissPreview}
       >
         {editing && aliasEdit ? (
@@ -587,12 +627,12 @@ function App() {
         <button
           className="flat thread-jump"
           title="打开原会话"
-          aria-label={`${c?.state || "状态未知"}，打开原会话：${display}`}
+          aria-label={`${state}，打开原会话：${display}`}
           onClick={() => jump(l.id).catch((e) => warn(e.message))}
         >
-          <small className="thread-state" data-state={c?.state}>
+          <small className="thread-state status-tag" data-state={state}>
             <StateIcon size={15} aria-hidden />
-            {c?.state || "状态未知"}
+            {state}
           </small>
         </button>
       </div>
@@ -620,6 +660,7 @@ function App() {
           >
             打开原会话 <ArrowUpRight size={15} />
           </button>
+          <CopyChatId key={chat.id} id={chat.id} />
           <button className="flat end" onClick={() => select("")}>
             收起
           </button>
@@ -699,29 +740,27 @@ function App() {
   }
   function picker(t: Task, field: "kind" | "progress") {
     const isProgress = field === "progress";
-    const label = isProgress ? "进展" : "类型";
+    const label = isProgress ? "状态" : "类型";
     const key = field + "-" + t.id;
     const pool = isProgress ? progress : kinds;
-    const aiName = progressName(results[t.id]?.answer?.progress);
     const selectedId = t[field] ?? "";
+    const selectedStatus = isProgress ? pool.items.find((item) => item.id === selectedId) : undefined;
     const manualName = progressName(t.progress);
-    const unset = isProgress && !manualName && !aiName;
+    const unset = isProgress && !manualName;
     const display = isProgress
-      ? manualName || aiName || "设置进展"
+      ? manualName || "状态"
       : kindName(t.kind);
     const items = isProgress
-      ? [
-          { id: "", name: aiName ? "跟随 AI · " + aiName : "跟随 AI" },
-          ...pool.items,
-        ]
+      ? [...pool.items, { id: "", name: "未设置" }]
       : pool.items;
     return (
       <>
         {" "}
         <button
           type="button"
-          className={isProgress ? "flat quick-progress" : "flat quick-kind"}
+          className={isProgress ? "flat quick-progress status-tag" : "flat quick-kind"}
           data-unset={unset}
+          style={selectedStatus && statusColorStyle(statusColor(selectedStatus))}
           disabled={busy}
           aria-label={"修改" + label + " " + t.title}
           aria-haspopup="listbox"
@@ -734,9 +773,14 @@ function App() {
             const menu = document.getElementById(key)!;
             const below = window.innerHeight - rect.bottom - 12;
             const above = rect.top - 12;
-            const down =
-              below >= Math.min(310, items.length * 37 + 62) || below >= above;
-            menu.style.maxHeight = Math.min(310, down ? below : above) + "px";
+            const maxHeight = isProgress ? 470 : 310;
+            const required = Math.min(
+              maxHeight,
+              items.length * (isProgress ? 42 : 37) + (isProgress ? 86 : 62),
+            );
+            const down = below >= required || below >= above;
+            menu.style.maxHeight =
+              Math.max(0, Math.min(maxHeight, down ? below : above)) + "px";
             menu.style.left =
               Math.max(8, Math.min(rect.left, window.innerWidth - 210)) + "px";
             menu.style.top = down ? rect.bottom + 4 + "px" : "auto";
@@ -745,12 +789,7 @@ function App() {
               : window.innerHeight - rect.top + 4 + "px";
           }}
         >
-          {isProgress && !unset && (
-            <span className="progress-origin">
-              {manualName ? "手动" : results[t.id]?.stale ? "上次 AI" : "AI"}
-            </span>
-          )}
-          <span>{display}</span>
+          <span title={display}>{display}</span>
           <ChevronDown size={12} />
         </button>
         <div
@@ -770,7 +809,10 @@ function App() {
             }
           }}
           onKeyDown={(event) => {
-            if (event.target instanceof HTMLInputElement) return;
+            if (
+              !(event.target instanceof Element) ||
+              !event.target.closest('[role="option"]')
+            ) return;
             const options = Array.from(
               event.currentTarget.querySelectorAll<HTMLButtonElement>(
                 'button[role="option"]',
@@ -810,7 +852,13 @@ function App() {
                     );
                 }}
               >
-                <span>{k.name}</span>
+                <span className={isProgress ? "status-option-label" : undefined}>
+                  {isProgress && k.id ? (
+                    <span className="status-tag" style={statusColorStyle(statusColor(k))}>
+                      {k.name}
+                    </span>
+                  ) : k.name}
+                </span>
                 {selectedId === k.id && <Check size={15} />}
               </button>
             ))}
@@ -872,6 +920,19 @@ function App() {
                 新增{label}
               </button>
             )}
+            {isProgress && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={(event) => {
+                  event.currentTarget.closest<HTMLElement>(".kind-menu")?.hidePopover();
+                  show("status-colors");
+                }}
+              >
+                <Palette size={15} />
+                管理状态配色
+              </button>
+            )}
           </div>
         </div>
       </>
@@ -879,6 +940,18 @@ function App() {
   }
   function card(t: Task) {
     const folded = fold.includes(t.id);
+    const source = sourceOf(t);
+    const parsed = ticketTitle(t.title);
+    const ticket = source
+      ? {
+          id: source.id,
+          subject:
+            parsed?.id.toUpperCase() === source.id ? parsed.subject : t.title,
+        }
+      : t.source === undefined
+        ? parsed
+        : undefined;
+    const destination = ticket && ticketLink(ticket.id, data?.ticketRules);
     const result = results[t.id];
     const editing = rename?.original.id === t.id;
     return (
@@ -937,8 +1010,33 @@ function App() {
                   setRename({ original: t, value: t.title });
                 }}
               >
-                <span>{t.title}</span>
+                <span>{ticket?.subject ?? t.title}</span>
               </button>
+              {picker(t, "progress")}
+              {ticket &&
+                (destination ? (
+                  <a
+                    className="issue-id ticket-link"
+                    href={destination.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    draggable={false}
+                    title={"在" + destination.label + "中打开 " + ticket.id}
+                    aria-label={"打开" + destination.label + " " + ticket.id}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void openTicket(destination.url).catch((e) =>
+                        warn(e.message),
+                      );
+                    }}
+                  >
+                    {ticket.id}
+                    <ArrowUpRight size={12} />
+                  </a>
+                ) : (
+                  <span className="issue-id">{ticket.id}</span>
+                ))}
             </>
           )}
         </div>
@@ -984,7 +1082,6 @@ function App() {
               </span>
             </>
           }
-          progress={showProgressControls && picker(t, "progress")}
           onNewChat={
             t.stage === "done"
               ? undefined
@@ -1027,6 +1124,7 @@ function App() {
             </>
           }
           task={t}
+          today={today}
           answer={
             result?.stale || t.stage === "done" ? undefined : result?.answer
           }
@@ -1091,7 +1189,11 @@ function App() {
             <ChartColumn size={15} />
             AI 用量
           </button>
-          <button aria-label="刷新" onClick={refresh}>
+          <button aria-label="刷新" onClick={() => {
+            retryViewUpdate();
+            setUpdateError("");
+            void refresh();
+          }}>
             <RefreshCw size={15} />
           </button>
           <button aria-label="工作台设置" onClick={() => show("options")}>
@@ -1146,6 +1248,13 @@ function App() {
             onClick={() => {
               view(k);
               select("");
+              if (
+                k === "board" &&
+                tab !== "board" &&
+                !writing.current &&
+                !reading.current
+              )
+                void refresh();
             }}
           >
             {tabs[k]} <small>{counts[k]}</small>
@@ -1298,8 +1407,9 @@ function App() {
               };
             },
           )}
-          onLinked={() => {
+          onLinked={(notice) => {
             collapse((prev) => prev.filter((id) => id !== chatDraft.id));
+            if (notice) notifyImport(notice);
             void refresh();
           }}
           close={() => newChat(undefined)}
@@ -1339,6 +1449,15 @@ function App() {
         />
       )}
       {modal === "usage" && <Usage close={close} />}
+      {modal === "status-colors" && (
+        <KindManager
+          data={data}
+          field="progress"
+          changeKinds={changeKinds}
+          close={close}
+          colorsOnly
+        />
+      )}
       {modal === "options" && (
         <Options
           onHistory={() => show("history")}

@@ -97,7 +97,8 @@ try {
     writeFileSync(join(lock, "current"), next.id);
     renameSync(join(lock, "current"), pointer);
   }
-  console.log("Task Desk 本地目标版本", next.version, next.id.slice(0, 8));
+  console.log("Task Desk 本地热更新目标", next.version, next.id.slice(0, 8));
+  console.log("工作台空闲时自动加载。也可在工作台点击「刷新」。");
 } finally {
   rmSync(lock, { recursive: true, force: true });
 }

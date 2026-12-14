@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { withServer } from "./app-server.js";
+import { syncNames } from "./rename.js";
 import { z } from "zod";
 import { primaryDirectories } from "../../server/local-data.js";
 import type { Store } from "./store.js";
@@ -13,6 +14,7 @@ type Request = {
   source: string;
   workspace: "shared" | "worktree";
   message: string;
+  name?: string;
 };
 
 const identifier = z.string().uuid();
@@ -35,7 +37,7 @@ function git(cwd: string, ...args: string[]) {
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
-function worktree(cwd: string) {
+export function worktree(cwd: string) {
   let root, common, head;
   try {
     root = git(cwd, "rev-parse", "--show-toplevel");
@@ -72,8 +74,14 @@ function worktree(cwd: string) {
   return { cwd: join(path, nested), branch };
 }
 
-export async function forkChat(store: Store, home: string, input: Request) {
+export async function forkChat(
+  store: Store,
+  home: string,
+  input: Request,
+  run = withServer,
+) {
   const { id, source, workspace, message } = input;
+  const name = input.name?.trim();
   const task = store.get(id);
   if (
     !task ||
@@ -90,7 +98,7 @@ export async function forkChat(store: Store, home: string, input: Request) {
   let createdDir = "",
     createdId = "";
   try {
-    return await withServer(home, async (rpc) => {
+    return await run(home, async (rpc) => {
       const { data } = turnPage.parse(
         await rpc("thread/turns/list", {
           threadId: source,
@@ -122,25 +130,37 @@ export async function forkChat(store: Store, home: string, input: Request) {
         realpathSync(thread.cwd) !== realpathSync(dest.cwd)
       )
         throw Error("Codex 返回的分支来源或目录不匹配");
-      const alias = (
-        message.trim().split("\n")[0] ||
-        (task.links.find((l) => l.id === source)?.alias || task.title).slice(
-          0,
-          90,
-        ) +
-          " · 分支 " +
-          (task.links.length + 1)
-      ).slice(0, 110);
+      const alias =
+        name ||
+        (
+          message.trim().split("\n")[0] ||
+          (task.links.find((l) => l.id === source)?.alias || task.title).slice(0, 90) +
+            " · 分支 " +
+            (task.links.length + 1)
+        ).slice(0, 110);
       store.attachFork(id, source, thread.id, alias, lease);
-      await rpc("thread/name/set", { threadId: thread.id, name: alias }).catch(
-        () => {},
-      );
+      let nameSync: "desktop" | "local" | "unverified" | undefined;
+      if (name) {
+        try {
+          const mode = await syncNames(home, new Map([[thread.id, name]]), rpc);
+          nameSync = mode === "local" ? "local" : "desktop";
+        } catch {
+          // The fork is already linked. Report the naming failure separately
+          // so the client can open the existing chat without forking again.
+          nameSync = "unverified";
+        }
+      } else {
+        await rpc("thread/name/set", { threadId: thread.id, name: alias }).catch(
+          () => {},
+        );
+      }
       return {
         threadId: thread.id,
         parentId: source,
         turnId: last.id,
         cwd: thread.cwd,
         branch: dest.branch,
+        nameSync,
       };
     });
   } catch (e) {

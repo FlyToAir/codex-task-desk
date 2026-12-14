@@ -39,6 +39,7 @@ export class DesktopIpc {
   private retry?: ReturnType<typeof setTimeout>;
   private watched = new Set<string>();
   private conversations = new Map<string, DesktopConversation>();
+  private snapshotWaiters = new Set<() => void>();
   private pending = new Map<
     string,
     {
@@ -67,6 +68,7 @@ export class DesktopIpc {
     this.socket = undefined;
     this.clientId = undefined;
     this.invalidateAll();
+    for (const check of this.snapshotWaiters) check();
     this.rejectPending(new Error("桌面状态连接已关闭。"));
     socket?.end();
   }
@@ -79,8 +81,30 @@ export class DesktopIpc {
         this.follow(id, false);
         this.invalidate(id);
       }
-    for (const id of next) if (!this.watched.has(id)) this.follow(id, true);
+    const added = [...next].filter((id) => !this.watched.has(id));
     this.watched = next;
+    for (const id of added) this.follow(id, true);
+    return added;
+  }
+
+  /** Give the desktop a short window to send its first state for newly watched chats. */
+  waitForSnapshots(ids: string[], timeoutMs: number): Promise<void> {
+    const waiting = () =>
+      this.socket !== undefined &&
+      ids.some((id) => this.watched.has(id) && !this.conversations.has(id));
+    if (!waiting()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.snapshotWaiters.delete(check);
+        resolve();
+      };
+      const check = () => {
+        if (!waiting()) finish();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      this.snapshotWaiters.add(check);
+    });
   }
 
   get(threadId: string): DesktopConversation | undefined {
@@ -115,6 +139,7 @@ export class DesktopIpc {
       this.socket = undefined;
       this.clientId = undefined;
       this.invalidateAll();
+      for (const check of this.snapshotWaiters) check();
       this.rejectPending(new Error(message));
       socket.destroy();
       if (!this.stopped) {
@@ -299,6 +324,7 @@ export class DesktopIpc {
       };
       this.conversations.set(id, value);
       this.options.onConversation(id, value);
+      for (const check of this.snapshotWaiters) check();
       return;
     }
     if (change?.type !== "patches" || !current) return;

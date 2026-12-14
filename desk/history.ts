@@ -50,8 +50,19 @@ export type Proposal = {
 };
 
 export function ticketKey(title: string) {
+  const matches = [
+    ...title.matchAll(
+      /\b[A-Z][A-Z0-9_]*-\d+\b|(?:需求(?:编号)?\s*#?\s*|^)(\d{4,})(?=\s*[·|｜•：:]|\b)/gi,
+    ),
+  ];
   const keys = new Set(
-    Array.from(title.matchAll(/(?:需求(?:编号)?\s*#?\s*|(?:^|\s)#)(\d+)\b/g), m => "REQ-" + m[1]),
+    matches.flatMap((m) =>
+      m[1]
+        ? /^需求/.test(m[0]) || /^\d+\s*[·|｜•]/.test(title)
+          ? ["需求 #" + m[1]]
+          : []
+        : [m[0].toUpperCase()],
+    ),
   );
   return keys.size === 1 ? [...keys][0] : "";
 }
@@ -64,7 +75,12 @@ export function localGroups(rows: Candidate[], kinds: Kinds): Proposal[] {
       prev.ids.push(r.id);
       continue;
     }
-    const kind = (r.ticket && kinds.items.find(k => k.name === "项目需求")?.id) || kinds.automatic;
+    const kind =
+      kinds.items.find(
+        (k) =>
+          k.name ===
+          (r.ticket ? "项目需求" : ""),
+      )?.id ?? kinds.automatic;
     map.set(key, {
       title: r.title.slice(0, 120),
       kind,
@@ -89,7 +105,13 @@ export function suggestTarget(
   const [ticket] = keys;
   if (!ticket) return group;
   const matches = tasks.filter((t) => {
-    return t.stage !== "done" && ticketKey(t.title) === ticket;
+    if (t.stage === "done" || t.source === null) return false;
+    const ref = t.source
+      ? t.source.platform === "requirement"
+        ? "需求 #" + t.source.id
+        : t.source.id
+      : ticketKey(t.title);
+    return ref === ticket;
   });
   if (matches.length !== 1) return group;
   return {

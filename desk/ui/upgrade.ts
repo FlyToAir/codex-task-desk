@@ -55,6 +55,10 @@ function waitForView(shell: Shell, source: string) {
 
 let loading = false;
 let rejected = "";
+export function retryViewUpdate() {
+  rejected = "";
+}
+
 export async function updateView(hash: string, canSwitch: () => boolean) {
   const shell = window.taskDeskShell;
   if (

@@ -222,6 +222,30 @@ button.quick-kind:has(+ .kind-menu:popover-open) {
   text-overflow: ellipsis;
   max-width: 32%;
 }
+.issue-id {
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  letter-spacing: 0.01em;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+  max-width: 40%;
+  user-select: text;
+}
+.ticket-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  color: var(--accent);
+  text-decoration: none;
+}
+.ticket-link:hover,
+.ticket-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .quick-kind span {
   overflow: hidden;
   white-space: nowrap;
@@ -302,7 +326,8 @@ p {
   overflow: hidden;
 }
 .conversation-group {
-  background: light-dark(#f0f3f8, #191d23);
+  --thread-surface: light-dark(#f0f3f8, #191d23);
+  background: var(--thread-surface);
   border-radius: 9px;
   padding: 1px 3px;
   margin: 9px 0 10px;
@@ -338,13 +363,36 @@ p {
 .conversation-group .thread .chat-progress {
   display: none;
 }
-.thread-state {
+.status-tag {
+  --status-surface: light-dark(#fff, #252933);
+  --status-fill: color-mix(in srgb, var(--status-color, #8793a4) 28%, var(--status-surface));
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
-  font-weight: 550;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--status-fill);
+  color: light-dark(#1e252e, #fff);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.thread .thread-state {
+  --status-color: var(--thread-tone, #8793a4);
+  color: light-dark(#1e252e, #fff);
+  font-weight: 650;
   white-space: nowrap;
+}
+.thread .thread-state[data-state="结束已读"] {
+  background: transparent;
+  padding-inline: 0;
+  color: var(--sub);
+}
+.thread .thread-state[data-state="结束未读"] {
+  --status-fill: light-dark(#1f5eab, #2e69ad);
+  color: #fff;
+  font-weight: 700;
 }
 .thread .thread-state svg {
   color: currentColor;
@@ -376,6 +424,70 @@ p {
 .thread:hover,
 .thread.selected {
   background: var(--tint);
+}
+[data-session-state="执行中"] {
+  --thread-tone: light-dark(#17846c, #55cdb0);
+}
+[data-session-state="结束未读"] {
+  --thread-tone: light-dark(#2679cc, #4da6f5);
+  --thread-tint: 25%;
+}
+.conversation-group .thread[data-session-state="结束未读"] {
+  position: relative;
+}
+.conversation-group .thread[data-session-state="结束未读"]::after {
+  content: "";
+  position: absolute;
+  inset: 7px auto 7px 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--thread-tone);
+  pointer-events: none;
+}
+.conversation-group .thread[data-session-state="结束未读"] .thread-name {
+  color: var(--heading);
+  font-weight: 650;
+}
+[data-session-state="已结束"] {
+  --thread-tone: light-dark(#617792, #a6bcda);
+  --thread-tint: 7%;
+}
+[data-session-state="状态未知"] {
+  --thread-tone: light-dark(#89689c, #a78cb2);
+  --thread-tint: 8%;
+}
+[data-session-state="待用户输入"] {
+  --thread-tone: light-dark(#d18a29, #f2ae4c);
+  --thread-tint: 17%;
+}
+[data-session-state="待操作确认"] {
+  --thread-tone: light-dark(#9262c9, #b686f3);
+  --thread-tint: 18%;
+}
+[data-session-state="执行失败"] {
+  --thread-tone: light-dark(#cf4863, #f15d78);
+  --thread-tint: 20%;
+}
+[data-session-state="已中断"] {
+  --thread-tone: light-dark(#cb7553, #f08b64);
+  --thread-tint: 16%;
+}
+.conversation-group .thread[data-session-state]:not([data-session-state="结束已读"]) {
+  --thread-tint-strength: var(--thread-tint, 9%);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--thread-tone) var(--thread-tint-strength), var(--thread-surface)),
+    color-mix(in srgb, var(--thread-tone) calc(var(--thread-tint-strength) * 0.55), var(--thread-surface))
+  );
+}
+.conversation-group .thread[data-session-state]:not([data-session-state="结束已读"]):hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sub) 34%, transparent);
+}
+.conversation-group .thread[data-session-state]:not([data-session-state="结束已读"]).selected {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 66%, transparent);
+}
+.conversation-group .thread[data-session-state]:not([data-session-state="结束已读"]) > button.flat:hover {
+  background: transparent;
 }
 [data-state="结束未读"] {
   color: light-dark(#0054c7, #48c4ff);
@@ -431,6 +543,12 @@ p {
 .inline-detail > .row {
   margin-top: 8px;
 }
+.copy-id-fallback {
+  order: 1;
+  flex-basis: 100%;
+  display: grid;
+  gap: 4px;
+}
 .task-actions {
   position: fixed;
   inset: auto;
@@ -463,6 +581,10 @@ p {
 }
 .kind-menu svg {
   flex: none;
+}
+.kind-menu .status-option-label {
+  flex: 1;
+  text-align: left;
 }
 .kind-menu button[aria-selected="true"] {
   color: var(--accent);
@@ -754,6 +876,42 @@ button.quick-close {
   font-size: 12px;
   padding: 4px 7px;
 }
+button.status-swatch {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--status-color);
+  border: 1px solid var(--line);
+}
+button.status-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+button.status-swatch:hover:not(:disabled) {
+  background: var(--status-color);
+  border-color: var(--ink);
+}
+.status-color-editor {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.status-palette {
+  gap: 9px;
+}
+.status-custom-color {
+  align-items: flex-end;
+}
+.status-custom-color input[type="color"] {
+  width: 42px;
+  height: 35px;
+  padding: 4px;
+  cursor: pointer;
+}
 
 main {
   padding-bottom: max(140px, env(safe-area-inset-bottom));
@@ -796,7 +954,7 @@ main {
   color: var(--sub);
 }
 .task-notes button.note-text,
-.todo-line button.flat {
+.todo-line .todo-text {
   color: var(--ink);
   text-align: left;
   justify-content: flex-start;
@@ -852,23 +1010,11 @@ article {
   margin-top: 7px;
   gap: 4px;
 }
-.meta > button.flat:is(.quick-kind, .quick-progress):not(:hover) {
+.meta > button.flat.quick-kind:not(:hover) {
   color: var(--sub);
   background: transparent;
   padding-inline: 0;
   margin-block: 0;
-}
-.meta .quick-progress {
-  margin-left: auto;
-  max-width: 40%;
-}
-.meta .quick-progress span:last-of-type {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.meta .progress-origin {
-  font-size: 11px;
 }
 .note-actions button.flat {
   border: 0;
@@ -884,14 +1030,14 @@ article {
 .badges:empty {
   display: none;
 }
-.pending-list .todo-line button.flat {
+.pending-list .todo-line .todo-text {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.6;
   padding: 2px 0;
   color: var(--body-text);
 }
-.pending-list .todo-line button.flat:hover {
+.pending-list .todo-line .todo-text:hover {
   color: var(--heading);
   text-decoration: underline;
   text-decoration-color: var(--sub);
@@ -935,6 +1081,70 @@ article {
   align-items: flex-start;
   gap: 5px;
 }
+.pending-list {
+  --todo-urgent: light-dark(#a5283c, #ff9ba9);
+  --todo-soon: light-dark(#7f4f08, #f9c57b);
+}
+.todo-line[data-tone] {
+  padding-inline: 5px;
+  border-radius: 6px;
+}
+.todo-line[data-tone="urgent"] {
+  background: color-mix(in srgb, var(--todo-urgent) 12%, transparent);
+}
+.todo-line[data-tone="soon"] {
+  background: color-mix(in srgb, var(--todo-soon) 12%, transparent);
+}
+.todo-line[data-tone] .todo-text {
+  font-weight: 600;
+}
+.todo-line button.todo-attributes {
+  flex: none;
+  color: var(--sub);
+  padding: 2px 4px;
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+  gap: 5px;
+}
+.todo-attributes [data-tone="urgent"] {
+  color: var(--todo-urgent);
+  font-weight: 650;
+}
+.todo-attributes [data-tone="soon"] {
+  color: var(--todo-soon);
+  font-weight: 600;
+}
+.todo-attributes[aria-expanded="true"] {
+  background: var(--tint);
+}
+.todo-properties {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  margin: 4px 0 7px 21px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 7px;
+}
+.todo-properties label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.todo-properties :is(select, input, button) {
+  font-size: 12px;
+  padding: 5px 7px;
+}
+.todo-properties-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-start: auto;
+}
 .todo-line input[type="checkbox"] {
   accent-color: var(--green);
   cursor: pointer;
@@ -969,23 +1179,27 @@ article {
   gap: 6px;
 }
 button.flat.quick-progress {
-  background: var(--tint);
-  color: var(--accent);
-  font-size: 12px;
-  padding: 3px 7px;
-  border-radius: 6px;
+  background: var(--status-fill);
+  color: light-dark(#1e252e, #fff);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  padding: 3px 9px;
   flex-wrap: nowrap;
+  gap: 4px;
 }
-button.flat.quick-progress[data-unset="true"]:not(:hover) {
+button.flat.quick-progress:is(:hover, :focus-visible, :has(+ .kind-menu:popover-open)) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+button.flat.quick-progress[data-unset="true"] {
   background: transparent;
   color: var(--sub);
-  padding-inline: 0;
 }
-.quick-progress .progress-origin {
-  opacity: 0.85;
-  border-right: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  padding-right: 6px;
-  flex: none;
+.quick-progress span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .quick-progress svg {
   flex: none;
@@ -1079,9 +1293,6 @@ button.flat.quick-progress[data-unset="true"]:not(:hover) {
     margin: 0 0 0 auto;
     justify-content: flex-end;
   }
-  .meta .quick-progress {
-    margin-left: auto;
-  }
   .conversation-group .thread button.flat:first-child {
     gap: 6px;
     padding-left: 6px;
@@ -1091,8 +1302,20 @@ button.flat.quick-progress[data-unset="true"]:not(:hover) {
     overflow-wrap: anywhere;
   }
 }
-.todo-line > button.flat {
+.todo-line > .todo-text {
   flex: 1;
+  min-width: 0;
+}
+@container (max-width: 335px) {
+  .todo-line {
+    flex-wrap: wrap;
+  }
+  .todo-line > .todo-text {
+    flex-basis: 53%;
+  }
+  .todo-line > .todo-tools {
+    margin-inline-start: auto;
+  }
 }
 .todo-line .todo-tools {
   display: inline-flex;
@@ -1118,6 +1341,11 @@ button.flat.quick-progress[data-unset="true"]:not(:hover) {
   color: var(--alert);
 }
 @media (hover: hover) and (pointer: fine) {
+  .todo-line:not(:hover):not(:has(:focus-visible))
+    > .todo-attributes[data-unset="true"][aria-expanded="false"] {
+    opacity: 0;
+    pointer-events: none;
+  }
   .todo-line:not(:hover):not(:focus-within) > .todo-tools {
     opacity: 0;
     pointer-events: none;
@@ -1139,6 +1367,49 @@ button.flat.quick-progress[data-unset="true"]:not(:hover) {
 .chat-path {
   color: var(--sub);
   font-size: 13px;
+}
+.chat-modes.continuation-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.continuation-modes button { flex-wrap: wrap; }
+.continuation-modes small { font-size: 10px; }
+.handoff-panel { border: 1px solid var(--line); background: var(--bg); padding: 12px; border-radius: 10px; display: grid; gap: 10px; min-width: 0; }
+.handoff-heading { flex-wrap: wrap; }
+.handoff-heading strong { flex: 1; white-space: nowrap; }
+.handoff-heading button { padding: 4px 6px; font-size: 12px; }
+.handoff-excerpt { margin: 0; font-size: 12px; color: var(--sub); overflow-wrap: anywhere; }
+.handoff-panel textarea { width: 100%; }
+.handoff-panel progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+  accent-color: var(--accent);
+}
+.handoff-panel progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--line);
+}
+.handoff-panel progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--accent);
+}
+.handoff-panel progress:indeterminate {
+  background: linear-gradient(90deg, transparent, var(--accent), transparent)
+    0 0 / 40% 100% no-repeat var(--line);
+  animation: handoff-progress 1.4s ease-in-out infinite alternate;
+}
+.handoff-panel progress:indeterminate::-webkit-progress-bar { background: transparent; }
+@keyframes handoff-progress {
+  from { background-position: 0 0; }
+  to { background-position: 100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .handoff-panel progress:indeterminate {
+    animation: none;
+    background-position: center;
+  }
 }
 .new-chat-form textarea {
   resize: vertical;
@@ -1231,4 +1502,22 @@ button.flat.quick-progress[data-unset="true"]:not(:hover) {
 }
 .thread button.thread-rename {
   white-space: nowrap;
+}
+
+.shortcut-settings {
+  display: grid;
+  gap: 8px;
+}
+dialog label.shortcut-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.shortcut-toggle input {
+  width: auto;
+  margin: 0;
+}
+.shortcut-settings select {
+  width: auto;
+  min-width: 64px;
 }

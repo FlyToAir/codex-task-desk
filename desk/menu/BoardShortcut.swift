@@ -1,13 +1,53 @@
 import AppKit
 import Carbon.HIToolbox
 
+struct ShortcutPreference: Decodable, Equatable {
+  let enabled: Bool
+  let modifiers: String
+  let key: String
+  static let standard = Self(enabled: true, modifiers: "option", key: "K")
+
+  private static let keyCodes: [String: Int] = [
+    "A": kVK_ANSI_A, "B": kVK_ANSI_B, "C": kVK_ANSI_C, "D": kVK_ANSI_D,
+    "E": kVK_ANSI_E, "F": kVK_ANSI_F, "G": kVK_ANSI_G, "H": kVK_ANSI_H,
+    "I": kVK_ANSI_I, "J": kVK_ANSI_J, "K": kVK_ANSI_K, "L": kVK_ANSI_L,
+    "M": kVK_ANSI_M, "N": kVK_ANSI_N, "O": kVK_ANSI_O, "P": kVK_ANSI_P,
+    "Q": kVK_ANSI_Q, "R": kVK_ANSI_R, "S": kVK_ANSI_S, "T": kVK_ANSI_T,
+    "U": kVK_ANSI_U, "V": kVK_ANSI_V, "W": kVK_ANSI_W, "X": kVK_ANSI_X,
+    "Y": kVK_ANSI_Y, "Z": kVK_ANSI_Z, "0": kVK_ANSI_0, "1": kVK_ANSI_1,
+    "2": kVK_ANSI_2, "3": kVK_ANSI_3, "4": kVK_ANSI_4, "5": kVK_ANSI_5,
+    "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9,
+  ]
+  private static let combinations: [String: (Int, String)] = [
+    "option": (optionKey, "⌥⌘"),
+    "shift": (shiftKey, "⇧⌘"),
+    "control": (controlKey, "⌃⌘"),
+    "optionShift": (optionKey | shiftKey, "⌥⇧⌘"),
+    "controlOption": (controlKey | optionKey, "⌃⌥⌘"),
+    "controlShift": (controlKey | shiftKey, "⌃⇧⌘"),
+    "controlOptionShift": (controlKey | optionKey | shiftKey, "⌃⌥⇧⌘"),
+  ]
+
+  var binding: (keyCode: UInt32, modifiers: UInt32)? {
+    guard enabled, let code = Self.keyCodes[key], let (mask, _) = Self.combinations[modifiers]
+    else { return nil }
+    return (UInt32(code), UInt32(cmdKey | mask))
+  }
+
+  var label: String? {
+    guard binding != nil else { return nil }
+    return Self.combinations[modifiers]?.1.appending(key)
+  }
+}
+
 // Reserve the chord only while the desktop client is active. No keyboard event tap.
 final class BoardShortcut {
   private var key: EventHotKeyRef?
   private var handler: EventHandlerRef?
   private var observer: NSObjectProtocol?
   private var lastPress = -Double.infinity
-  private let shortcut = EventHotKeyID(signature: 0x5444_534B, id: 1)
+  private var shortcut = EventHotKeyID(signature: 0x5444_534B, id: 1)
+  private(set) var preference = ShortcutPreference.standard
   var currentApp: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
   var open: () -> Void = {}
   var changed: () -> Void = {}
@@ -43,18 +83,41 @@ final class BoardShortcut {
     sync()
   }
 
+  @discardableResult
+  private func unregister() -> Bool {
+    if let key {
+      error = UnregisterEventHotKey(key)
+      guard error == noErr else { return false }
+      self.key = nil
+    }
+    return true
+  }
+
+  func update(_ new: ShortcutPreference) {
+    guard new != preference else { return }
+    guard unregister() else {
+      changed()
+      return
+    }
+    shortcut.id &+= 1
+    preference = new
+    sync()
+    changed()
+  }
+
   func sync() {
     guard handler != nil else { return }
-    if currentApp() == "com.openai.codex" {
+    if currentApp() == "com.openai.codex", let binding = preference.binding {
       guard key == nil else { return }
       error = RegisterEventHotKey(
-        UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey), shortcut,
-        GetApplicationEventTarget(), 0, &key)
-    } else if let key {
-      guard UnregisterEventHotKey(key) == noErr else { return }
-      self.key = nil
+        binding.keyCode, binding.modifiers, shortcut, GetApplicationEventTarget(), 0, &key)
     } else {
-      return
+      let wasActive = active
+      guard unregister() else {
+        changed()
+        return
+      }
+      guard wasActive else { return }
     }
     changed()
   }
@@ -106,6 +169,17 @@ final class BoardShortcut {
       precondition(SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr)
     }
     precondition(hits == 1)
+    let alternate = ShortcutPreference(enabled: true, modifiers: "controlOptionShift", key: "7")
+    precondition(alternate.binding?.keyCode == UInt32(kVK_ANSI_7))
+    hotkey.update(alternate)
+    precondition(hotkey.preference.label == "⌃⌥⇧⌘7")
+    precondition(hotkey.active || hotkey.error != noErr)
+    precondition(
+      SendEventToEventTarget(event, GetApplicationEventTarget()) == OSStatus(eventNotHandledErr))
+    hotkey.update(.init(enabled: false, modifiers: "option", key: "K"))
+    precondition(!hotkey.active && hotkey.preference.label == nil)
+    hotkey.update(.standard)
+    precondition(hotkey.active)
     app = "other"
     hotkey.sync()
     precondition(!hotkey.active)

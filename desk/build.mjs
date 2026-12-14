@@ -15,6 +15,8 @@ await cp("scripts/start-mcp.sh", out + "/scripts/start-mcp.sh");
 await cp("licenses", out + "/licenses", {
   recursive: true,
 });
+await mkdir(out + "/licenses/fzstd", { recursive: true });
+await cp("node_modules/fzstd/LICENSE", out + "/licenses/fzstd/LICENSE");
 await cp("LICENSE", out + "/LICENSE");
 await cp("desk/README.md", out + "/README.md");
 await vite({

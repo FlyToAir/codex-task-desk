@@ -64,6 +64,10 @@ export async function call<T>(
   }
   return result.structuredContent as T;
 }
+export async function openTicket(url: string) {
+  const result = await app.openLink({ url });
+  if (result.isError) throw Error("无法打开工单，请复制链接后在浏览器中打开");
+}
 export async function jump(id: string, prompt = "") {
   const url = new URL(conversationUrl(id));
   if (prompt.trim()) url.searchParams.set("prompt", prompt.trim());

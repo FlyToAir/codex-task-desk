@@ -51383,12 +51383,24 @@ import { fileURLToPath } from "node:url";
 var todo = external_exports.object({
   id: external_exports.string().uuid(),
   text: external_exports.string().trim().min(1).max(500),
-  done: external_exports.boolean()
+  done: external_exports.boolean(),
+  priority: external_exports.enum(["urgent", "high", "normal"]).optional(),
+  due: external_exports.union([external_exports.literal(""), external_exports.iso.date()]).optional()
 });
 var taskSchema = external_exports.object({
   id: external_exports.string().uuid(),
   version: external_exports.number().int().nonnegative(),
   title: external_exports.string().trim().min(1).max(120),
+  source: external_exports.discriminatedUnion("platform", [
+    external_exports.object({
+      platform: external_exports.literal("jira"),
+      id: external_exports.string().regex(/^[A-Z][A-Z0-9_]*-[0-9]+$/)
+    }),
+    external_exports.object({
+      platform: external_exports.literal("requirement"),
+      id: external_exports.string().regex(/^[0-9]+$/)
+    })
+  ]).nullable().optional(),
   project: external_exports.string().trim().min(1).max(80),
   progress: external_exports.string().min(1).max(64).nullable().optional(),
   kind: external_exports.string().min(1).max(64),
@@ -51432,7 +51444,22 @@ var answer = external_exports.object({
     external_exports.object({ id: external_exports.string(), title: external_exports.string(), summary: external_exports.string() })
   )
 });
+var shortcutModifiers = {
+  option: "\u2325\u2318",
+  shift: "\u21E7\u2318",
+  control: "\u2303\u2318",
+  optionShift: "\u2325\u21E7\u2318",
+  controlOption: "\u2303\u2325\u2318",
+  controlShift: "\u2303\u21E7\u2318",
+  controlOptionShift: "\u2303\u2325\u21E7\u2318"
+};
+var shortcutSchema = external_exports.object({
+  enabled: external_exports.boolean(),
+  modifiers: external_exports.enum(Object.keys(shortcutModifiers)),
+  key: external_exports.string().regex(/^[A-Z0-9]$/)
+});
 var settingsSchema = external_exports.object({
+  shortcut: shortcutSchema.optional(),
   model: external_exports.string().max(100).regex(/^[a-zA-Z0-9._-]*$/),
   effort: external_exports.enum(["low", "medium", "high", "xhigh", "max", "ultra"]),
   limit: external_exports.number().int().min(1).max(50)
@@ -51440,10 +51467,11 @@ var settingsSchema = external_exports.object({
 var kindChange = external_exports.object({
   field: external_exports.enum(["kind", "progress"]).optional(),
   version: external_exports.number().int().nonnegative(),
-  action: external_exports.enum(["add", "rename", "remove", "default"]),
+  action: external_exports.enum(["add", "rename", "remove", "default", "color"]),
   id: external_exports.string().optional(),
   name: external_exports.string().trim().min(1).max(32).optional(),
   target: external_exports.string().optional(),
+  color: external_exports.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   assign: external_exports.object({ id: external_exports.string().uuid(), version: external_exports.number().int().positive() }).optional()
 });
 
@@ -51478,13 +51506,27 @@ var historyInput = external_exports.discriminatedUnion("action", [
 
 // desk/server/api.ts
 var id2 = external_exports.string().uuid();
+var chatName = external_exports.string().trim().max(120).optional();
 var inputs = {
+  desk_handoff: external_exports.object({
+    id: id2,
+    source: id2,
+    action: external_exports.enum(["start", "status", "cancel", "draft"]),
+    force: external_exports.boolean().optional(),
+    fingerprint: external_exports.string().regex(/^[a-f0-9]{64}$/).optional(),
+    summary: external_exports.string().trim().min(1).max(6e3).optional(),
+    message: external_exports.string().max(2e3).optional(),
+    name: chatName,
+    workspace: external_exports.enum(["shared", "worktree"]).optional(),
+    request: id2.optional()
+  }),
   desk_history: historyInput,
   desk_fork: external_exports.object({
     id: id2,
     source: id2,
     workspace: external_exports.enum(["shared", "worktree"]),
-    message: external_exports.string().max(2e3)
+    message: external_exports.string().max(2e3),
+    name: chatName
   }),
   desk_chat: external_exports.object({
     id: id2,
@@ -51828,6 +51870,7 @@ var handle = serveStdio(
       }
     );
     const labels = {
+      desk_handoff: "\u751F\u6210\u4EA4\u63A5\u6458\u8981\u6216\u6253\u5F00\u6458\u8981\u7EED\u804A\u8349\u7A3F",
       desk_history: "\u9884\u89C8\u4E0E\u5BFC\u5165\u5386\u53F2\u4E3B\u4F1A\u8BDD",
       desk_fork: "\u521B\u5EFA\u5E76\u5173\u8054\u539F\u751F\u804A\u5929\u5206\u652F",
       desk_chat: "\u9009\u62E9\u5DE5\u4F5C\u76EE\u5F55\u6216\u6253\u5F00\u4EFB\u52A1\u4F1A\u8BDD\u8349\u7A3F",
@@ -51838,7 +51881,7 @@ var handle = serveStdio(
       desk_save: "\u4FDD\u5B58\u4EFB\u52A1",
       desk_merge: "\u5F52\u5E76\u5173\u8054\u4F1A\u8BDD",
       desk_kind: "\u7BA1\u7406\u4EFB\u52A1\u7C7B\u578B",
-      desk_settings: "\u4FDD\u5B58\u6574\u7406\u8BBE\u7F6E",
+      desk_settings: "\u4FDD\u5B58\u5DE5\u4F5C\u53F0\u8BBE\u7F6E",
       desk_summarize: "\u6574\u7406\u4EFB\u52A1"
     };
     for (const name of Object.keys(inputs)) {

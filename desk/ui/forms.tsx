@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
+import { sourceOf, sourceNumber, ticketTitle, sourceLabels } from "../ticket";
 import { call } from "./client";
 import { X } from "lucide-react";
+import { hexColor, statusColor, statusColorStyle, statusPalette } from "./status-color";
 import {
   type Change,
   type Kinds,
   stages,
   type DeskData,
   type Settings,
+  defaultShortcut,
+  shortcutModifiers,
   type Task,
 } from "../model";
-
-export const showProgressControls = false;
 
 export function Modal({
   title,
@@ -64,7 +66,16 @@ export function Editor({
   busy: boolean;
 }) {
   const [managing, manage] = useState(false);
-  const [t, set] = useState(initial),
+  const detected = sourceOf(initial);
+  const [platform, setPlatform] = useState<"jira" | "requirement" | "none" | "auto">(
+    detected?.platform ?? (initial.source === null ? "none" : "auto"),
+  );
+  const [number, setNumber] = useState(detected?.id ?? "");
+  const initialTitle =
+    detected && !linksOnly
+      ? (ticketTitle(initial.title)?.subject ?? initial.title)
+      : initial.title;
+  const [t, set] = useState({ ...initial, title: initialTitle }),
     [search, query] = useState("");
   const patch = (v: Partial<Task>) => set({ ...t, ...v });
   const linked = new Set(t.links.map((l) => l.id));
@@ -112,7 +123,32 @@ export function Editor({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          save(t);
+          if (linksOnly || platform === "auto") {
+            save(t);
+            return;
+          }
+          const source =
+            platform === "none"
+              ? null
+              : { platform, id: sourceNumber(number) };
+          const parsed = ticketTitle(t.title);
+          const title =
+            parsed &&
+            (parsed.id.toUpperCase() === detected?.id ||
+              parsed.id.toUpperCase() === source?.id)
+              ? parsed.subject
+              : t.title;
+          if (
+            initial.source === undefined &&
+            detected &&
+            source?.platform === detected.platform &&
+            source.id === detected.id &&
+            t.title === initialTitle
+          ) {
+            save({ ...t, title: initial.title });
+            return;
+          }
+          save({ ...t, title, source });
         }}
       >
         {linksOnly ? (
@@ -174,6 +210,52 @@ export function Editor({
                   ))}
                 </select>
               </div>
+            </div>
+            <div className="pair">
+              <label>
+                需求来源
+                <select
+                  value={platform}
+                  onChange={(e) => {
+                    const value = e.target.value as typeof platform;
+                    setPlatform(value);
+                    setNumber(value === detected?.platform ? detected.id : "");
+                  }}
+                >
+                  {initial.source === undefined && !detected && (
+                    <option value="auto">从标题识别</option>
+                  )}
+                  <option value="none">无来源</option>
+                  <option value="jira">{sourceLabels.jira}</option>
+                  <option value="requirement">{sourceLabels.requirement}</option>
+                </select>
+              </label>
+              {(platform === "jira" || platform === "requirement") && (
+                <label>
+                  需求编号
+                  <input
+                    required
+                    maxLength={64}
+                    value={number}
+                    onChange={(e) => setNumber(e.target.value)}
+                    pattern={
+                      platform === "jira"
+                        ? "[a-zA-Z][a-zA-Z0-9_]*-[0-9]+"
+                        : "[0-9]+"
+                    }
+                    placeholder={
+                      platform === "jira"
+                        ? "PROJECT-123"
+                        : "纯数字需求编号"
+                    }
+                    title={
+                      platform === "jira"
+                        ? "请输入 Jira 项目键和编号，例如 PROJECT-123"
+                        : "请输入纯数字编号"
+                    }
+                  />
+                </label>
+              )}
             </div>
             <label>
               目标与验收条件
@@ -389,6 +471,10 @@ export function Options({
 }) {
   const [managing, manage] = useState<"kind" | "progress">();
   const [s, set] = useState(data.settings);
+  const shortcut = s.shortcut ?? defaultShortcut;
+  const setShortcut = (updates: Partial<typeof shortcut>) =>
+    set({ ...s, shortcut: { ...shortcut, ...updates } });
+  const shortcutKeys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const levels = data.models.find((m) => m.slug === s.model)?.levels ?? [
     "low",
     "medium",
@@ -422,18 +508,74 @@ export function Options({
             管理类型
           </button>
         </div>
-        {showProgressControls && (
+        <div className="row">
+          <h3>任务状态 · {data.progress.items.length}</h3>
+          <button
+            className="end"
+            type="button"
+            onClick={() => manage("progress")}
+          >
+            管理状态
+          </button>
+        </div>
+        <div className="shortcut-settings">
           <div className="row">
-            <h3>任务进展 · {data.progress.items.length}</h3>
-            <button
-              className="end"
-              type="button"
-              onClick={() => manage("progress")}
-            >
-              管理进展
-            </button>
+            <h3 id="desk-shortcut-heading">唤起工作台</h3>
+            <label className="end shortcut-toggle">
+              <input
+                type="checkbox"
+                checked={shortcut.enabled}
+                onChange={(e) => setShortcut({ enabled: e.target.checked })}
+              />
+              启用快捷键
+            </label>
           </div>
-        )}{" "}
+          {shortcut.enabled && (
+            <div className="row" role="group" aria-labelledby="desk-shortcut-heading">
+              <select
+                aria-label="快捷键修饰键"
+                value={shortcut.modifiers}
+                onChange={(e) =>
+                  setShortcut({ modifiers: e.target.value as keyof typeof shortcutModifiers })
+                }
+              >
+                {Object.entries(shortcutModifiers).map(([modifier, label]) => (
+                  <option key={modifier} value={modifier}>{label}</option>
+                ))}
+              </select>
+              <select
+                aria-label="快捷键按键"
+                value={shortcut.key}
+                onChange={(e) => setShortcut({ key: e.target.value })}
+              >
+                {[...shortcutKeys].map((key) => (
+                  <option key={key}>{key}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="end"
+                disabled={shortcut.modifiers === defaultShortcut.modifiers && shortcut.key === defaultShortcut.key}
+                onClick={() => set({ ...s, shortcut: defaultShortcut })}
+              >
+                恢复默认
+              </button>
+            </div>
+          )}
+          {shortcut.enabled && (
+            <small>
+              {data.shortcutStatus === "offline"
+                ? "菜单栏助手未运行。启动 Task Desk Menu 后生效。"
+                : data.shortcutStatus === "upgrade"
+                  ? "请先更新菜单栏助手以应用自定义快捷键。"
+                  : data.shortcutStatus === "conflict" &&
+                    shortcut.key === (data.settings.shortcut ?? defaultShortcut).key &&
+                    shortcut.modifiers === (data.settings.shortcut ?? defaultShortcut).modifiers
+                    ? "此快捷键注册失败，可能已被占用。请换一个组合。"
+                    : "仅在 GPT 位于前台时生效，再按一次返回会话。"}
+            </small>
+          )}
+        </div>
         <label>
           AI 整理模型
           <select
@@ -510,24 +652,28 @@ export function Options({
 }
 
 type ChangeKinds = (change: Change) => Promise<Kinds>;
-function KindManager({
+export function KindManager({
   data,
   field = "kind",
+  colorsOnly = false,
   changeKinds,
   close,
 }: {
   data: DeskData;
   field?: "kind" | "progress";
+  colorsOnly?: boolean;
   changeKinds: ChangeKinds;
   close: () => void;
 }) {
   const progress = field === "progress";
-  const label = progress ? "进展" : "类型";
+  const label = progress ? "状态" : "类型";
   const { items, version, automatic } = progress ? data.progress : data.kinds;
-  const [action, act] = useState<Change["action"]>("add");
+  const initialAction = colorsOnly ? "color" : "add";
+  const [action, act] = useState<Change["action"]>(initialAction);
   const [id, pick] = useState<string>();
   const [name, type] = useState("");
   const [target, transfer] = useState("");
+  const [color, setColor] = useState("");
   const [error, warn] = useState("");
   const [busy, lock] = useState(false);
   const current = items.find((k) => k.id === id);
@@ -536,7 +682,9 @@ function KindManager({
   function start(mode: Change["action"], key?: string) {
     act(mode);
     pick(key);
-    type(items.find((k) => k.id === key)?.name ?? "");
+    const item = items.find((k) => k.id === key);
+    type(item?.name ?? "");
+    setColor(item ? statusColor(item) : "");
     transfer("");
     warn("");
   }
@@ -544,8 +692,14 @@ function KindManager({
     if (busy) return;
     lock(true);
     try {
-      await changeKinds({ ...change, field });
-      start("add");
+      const next = await changeKinds({ ...change, field });
+      if (colorsOnly) {
+        const updated = next.items.find((item) => item.id === change.id);
+        if (updated) setColor(statusColor(updated));
+        warn("");
+      } else {
+        start(initialAction);
+      }
     } catch (e) {
       warn(e instanceof Error ? e.message : String(e));
     } finally {
@@ -554,121 +708,241 @@ function KindManager({
   }
   return (
     <Modal
-      title={"管理任务" + label}
+      title={colorsOnly ? "任务状态配色" : "管理任务" + label}
       close={() => {
         if (!busy) close();
       }}
     >
       <small>
-        {progress
-          ? "所有项目共用。数量按手动设置的任务统计，AI 将从这些进展中选择。"
-          : "所有项目共用，修改立即生效。自动建卡使用标为默认的类型。"}
+        {colorsOnly
+          ? "选择一个任务状态，再选预设色或输入自定义色值。配色在所有项目中共用。"
+          : progress
+            ? "所有项目共用。状态由你在任务卡片上选择，独立于看板列和会话状态。"
+            : "所有项目共用，修改立即生效。自动建卡使用标为默认的类型。"}
       </small>
       <div className="kind-list">
         {items.map((k) => (
           <div key={k.id} className="row">
-            <strong>{k.name}</strong>
-            <small>{count(k.id)} 项</small>
             {progress ? (
-              <span className="end" />
-            ) : automatic === k.id ? (
-              <small className="end accent">自动建卡默认</small>
+              <>
+                <span
+                  className="status-tag"
+                  style={statusColorStyle(statusColor(k))}
+                >
+                  {k.name}
+                </span>
+                <small>{count(k.id)} 项</small>
+                <button
+                  type="button"
+                  className="end"
+                  aria-label={`设置「${k.name}」的颜色`}
+                  aria-pressed={action === "color" && id === k.id}
+                  disabled={busy}
+                  onClick={() => start("color", k.id)}
+                >
+                  颜色
+                </button>
+              </>
             ) : (
-              <button
-                disabled={busy}
-                className="end flat"
-                onClick={() => apply({ action: "default", id: k.id, version })}
-              >
-                设为默认
-              </button>
+              <>
+                <strong>{k.name}</strong>
+                <small>{count(k.id)} 项</small>
+              </>
             )}
-            <button disabled={busy} onClick={() => start("rename", k.id)}>
-              改名
-            </button>
-            <button
-              disabled={busy || items.length === 1}
-              onClick={() => start("remove", k.id)}
-            >
-              删除
-            </button>
+            {!progress &&
+              (automatic === k.id ? (
+                <small className="end accent">自动建卡默认</small>
+              ) : (
+                <button
+                  disabled={busy}
+                  className="end flat"
+                  onClick={() =>
+                    apply({ action: "default", id: k.id, version })
+                  }
+                >
+                  设为默认
+                </button>
+              ))}
+            {!colorsOnly && (
+              <>
+                <button disabled={busy} onClick={() => start("rename", k.id)}>
+                  改名
+                </button>
+                <button
+                  disabled={busy || items.length === 1}
+                  onClick={() => start("remove", k.id)}
+                >
+                  删除
+                </button>
+              </>
+            )}
           </div>
         ))}
       </div>
-      <form
-        key={action + id}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void apply({
-            action,
-            id,
-            version,
-            ...(action === "remove"
-              ? { target: target || undefined }
-              : { name: name.trim() }),
-          });
-        }}
-      >
-        {action === "remove" && current ? (
-          <>
-            <p>
-              删除「{current.name}」？共有 {count(current.id)} 个任务使用此
-              {label}（含已关闭）。
-            </p>
-            {(count(current.id) > 0 || automatic === id) && (
-              <label>
-                转移到{automatic === id ? "（同时设为自动建卡默认类型）" : ""}
-                <select
-                  required
-                  value={target}
-                  onChange={(e) => transfer(e.target.value)}
-                >
-                  <option value="">请选择替代{label}</option>
-                  {items
-                    .filter((k) => k.id !== id)
-                    .map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-          </>
-        ) : (
-          <label>
-            {action === "rename" ? "修改" + label + "名称" : "新增" + label}
-            <input
-              autoFocus
-              placeholder={progress ? "例如，等待产品确认" : "例如，技术调研"}
-              maxLength={32}
-              required
-              value={name}
-              onChange={(e) => type(e.target.value)}
-            />
-          </label>
-        )}
-        {error && <p role="alert">{error}</p>}
+      {colorsOnly && !current ? (
         <footer>
-          {action !== "add" && (
-            <button type="button" disabled={busy} onClick={() => start("add")}>
-              取消
-            </button>
-          )}
-          <button
-            className="primary"
-            disabled={busy || (action !== "remove" && !name.trim())}
-          >
-            {action === "remove"
-              ? "确认删除"
-              : action === "rename"
-                ? "保存名称"
-                : "添加" + label}
-          </button>
-          <button type="button" disabled={busy} onClick={close}>
+          <button type="button" onClick={close}>
             完成
           </button>
         </footer>
-      </form>
+      ) : (
+        <form
+          key={action + id}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void apply({
+              action,
+              id,
+              version,
+              ...(action === "remove"
+                ? { target: target || undefined }
+                : action === "color"
+                  ? { color }
+                  : { name: name.trim() }),
+            });
+          }}
+        >
+          {action === "color" && current ? (
+            <section className="status-color-editor" aria-label="状态颜色">
+              <div className="row">
+                <span
+                  className="status-tag"
+                  style={statusColorStyle(
+                    hexColor.test(color) ? color : statusColor(current),
+                  )}
+                >
+                  {current.name}
+                </span>
+                {current.color && (
+                  <button
+                    type="button"
+                    className="flat end"
+                    disabled={busy}
+                    onClick={() =>
+                      void apply({ action: "color", version, id, color: null })
+                    }
+                  >
+                    恢复默认色
+                  </button>
+                )}
+              </div>
+              <div
+                className="row status-palette"
+                role="group"
+                aria-label="预设颜色"
+              >
+                {statusPalette.map(({ hex, name: colorName }) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    className="status-swatch"
+                    aria-label={colorName}
+                    aria-pressed={hex === color.toLowerCase()}
+                    style={statusColorStyle(hex)}
+                    disabled={busy}
+                    onClick={() => setColor(hex)}
+                  />
+                ))}
+              </div>
+              <div className="row status-custom-color">
+                <label>
+                  自定义颜色
+                  <input
+                    aria-label="十六进制色值"
+                    autoFocus
+                    value={color}
+                    placeholder="#6289EE"
+                    maxLength={7}
+                    aria-invalid={!!color && !hexColor.test(color)}
+                    onChange={(e) => setColor(e.target.value)}
+                    disabled={busy}
+                  />
+                </label>
+                <input
+                  aria-label="选取自定义颜色"
+                  type="color"
+                  value={hexColor.test(color) ? color : statusColor(current)}
+                  onChange={(e) => setColor(e.target.value)}
+                  disabled={busy}
+                />
+              </div>
+              {color && !hexColor.test(color) && (
+                <small>请输入 #RRGGBB 格式的色值。</small>
+              )}
+            </section>
+          ) : action === "remove" && current ? (
+            <>
+              <p>
+                删除「{current.name}」？共有 {count(current.id)} 个任务使用此
+                {label}（含已关闭）。
+              </p>
+              {(count(current.id) > 0 || automatic === id) && (
+                <label>
+                  转移到{automatic === id ? "（同时设为自动建卡默认类型）" : ""}
+                  <select
+                    required
+                    value={target}
+                    onChange={(e) => transfer(e.target.value)}
+                  >
+                    <option value="">请选择替代{label}</option>
+                    {items
+                      .filter((k) => k.id !== id)
+                      .map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+            </>
+          ) : (
+            <label>
+              {action === "rename" ? "修改" + label + "名称" : "新增" + label}
+              <input
+                autoFocus
+                placeholder={progress ? "例如，等待产品确认" : "例如，技术调研"}
+                maxLength={32}
+                required
+                value={name}
+                onChange={(e) => type(e.target.value)}
+              />
+            </label>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <footer>
+            {!colorsOnly && action !== "add" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => start(initialAction)}
+              >
+                取消
+              </button>
+            )}
+            <button
+              className="primary"
+              disabled={
+                busy ||
+                (action === "color"
+                  ? !hexColor.test(color)
+                  : action !== "remove" && !name.trim())
+              }
+            >
+              {action === "remove"
+                ? "确认删除"
+                : action === "color"
+                  ? "保存颜色"
+                  : action === "rename"
+                    ? "保存名称"
+                    : "添加" + label}
+            </button>
+            <button type="button" disabled={busy} onClick={close}>
+              完成
+            </button>
+          </footer>
+        </form>
+      )}
     </Modal>
   );
 }

@@ -14,7 +14,7 @@ function available(path: string) {
   }
 }
 
-async function openDraft(url: string) {
+export async function openDraft(url: string) {
   if (process.platform !== "darwin") throw Error("当前仅支持 macOS 桌面端。");
   try {
     await promisify(execFile)("/usr/bin/open", [url], { timeout: 10000 });

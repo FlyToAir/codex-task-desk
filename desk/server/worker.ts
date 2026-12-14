@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { type Handlers, type Method, inputs } from "./api.js";
@@ -11,17 +12,30 @@ import {
 import { StatusBridge } from "../../server/status-bridge.js";
 import type { Thread } from "../../shared/types.js";
 import { conversationState } from "./status.js";
-import { type Conversation, type DeskData, type Model } from "../model.js";
-import { saveWithNames } from "./rename.js";
+import { defaultShortcut, shortcutModifiers, type Conversation, type DeskData, type Model, type Settings } from "../model.js";
+import { saveWithNames, syncDraftName } from "./rename.js";
 import { forkChat } from "./fork.js";
 import { newChat } from "./new-chat.js";
 import { Store } from "./store.js";
 import { capture, CodexExec, SummaryQueue } from "./ai.js";
+import { Handoff } from "./handoff.js";
+import { handoffDirectory } from "./handoff-file.js";
 import { History } from "./history.js";
 const home: string = workerData.home;
 const store = new Store(home);
 const history = new History(store, home);
+const handoff = new Handoff(store, home);
 
+function readTicketRules() {
+  try {
+    return JSON.parse(
+      readFileSync(join(home, "task-desk", "ticket-links.json"), "utf8"),
+    );
+  } catch {
+    return undefined;
+  }
+}
+const ticketRules = readTicketRules();
 const since = store.baseline(workerData.installedAt);
 let started = false;
 let lastScan = since;
@@ -69,6 +83,25 @@ function compact(t: Thread): Conversation {
   };
 }
 const pending = new Map<string, { hash: string; since: number }>();
+function shortcutStatus(settings: Settings): DeskData["shortcutStatus"] {
+  try {
+    const path = join(homedir(), "Library/Application Support/Task Desk Menu/status.json");
+    const status = JSON.parse(readFileSync(path, "utf8"));
+    if (!Number.isSafeInteger(status.pid) || status.pid <= 0) return "offline";
+    process.kill(status.pid, 0);
+    if (typeof status.shortcutLabel !== "string") return "upgrade";
+    if (typeof status.shortcutCheckedAt !== "number" ||
+        Math.abs(Date.now() / 1000 - status.shortcutCheckedAt) > 45) return "offline";
+    const shortcut = settings.shortcut ?? defaultShortcut;
+    const label = shortcutModifiers[shortcut.modifiers] + shortcut.key;
+    if (shortcut.enabled && status.shortcutLabel === label && status.shortcutError)
+      return "conflict";
+    return "ready";
+  } catch {
+    return "offline";
+  }
+}
+
 async function snapshot(): Promise<DeskData> {
   let problem = "";
   try {
@@ -77,6 +110,7 @@ async function snapshot(): Promise<DeskData> {
     const scanTime = Date.now();
     if (store.ingest(await recentPrimary(home, since, lastScan)) !== false)
       lastScan = Math.max(since, scanTime - 60000);
+    void syncDraftName(store, home).catch(() => {});
   } catch {
     problem = "无法同步新增主会话，请检查本地 Codex 索引版本。";
   }
@@ -98,7 +132,9 @@ async function snapshot(): Promise<DeskData> {
     return {
       tasks,
       welcome: history.welcome(),
+      ticketRules,
       settings,
+      shortcutStatus: shortcutStatus(settings),
       kinds,
       progress,
       models,
@@ -146,7 +182,9 @@ async function snapshot(): Promise<DeskData> {
   return {
     tasks,
     welcome: history.welcome(),
+    ticketRules,
     settings,
+    shortcutStatus: shortcutStatus(settings),
     kinds,
     progress,
     models,
@@ -158,6 +196,20 @@ async function snapshot(): Promise<DeskData> {
 }
 
 const handlers: Handlers = {
+  desk_handoff: async (args) => {
+    if (args.action === "status") return {
+      ...handoff.status(args.id, args.source),
+      filesDirectory: handoffDirectory(home),
+    };
+    if (args.action === "start") return handoff.start(args.id, args.source, args.force);
+    if (args.action === "cancel") {
+      if (!args.request) throw Error("缺少生成请求 ID");
+      return handoff.cancel(args.id, args.source, args.request);
+    }
+    const { fingerprint, summary, message, workspace, request, name } = args;
+    if (!fingerprint || !summary || message === undefined || !workspace || !request) throw Error("缺少摘要草稿参数");
+    return handoff.draft({ id: args.id, source: args.source, fingerprint, summary, message, workspace, request, name: name || undefined });
+  },
   desk_history: (args) => history.handle(args),
   desk_fork: (args) => forkChat(store, home, args),
   desk_chat: ({ id, draft }) => newChat(store, home, id, draft),
@@ -193,7 +245,7 @@ const handlers: Handlers = {
     )
       throw Error("模型与思考深度不匹配");
     store.configure(s);
-    return s;
+    return store.settings();
   },
   desk_summarize: async ({ id }) => {
     if (!chats.size) await snapshot();
@@ -222,12 +274,12 @@ port.on(
         input: unknown,
       ) => Promise<object> | object;
       const value = await handler(inputs[name].parse(args));
-      port.postMessage({ id, value, busy: queue.busy || history.busy });
+      port.postMessage({ id, value, busy: queue.busy || history.busy || handoff.busy });
     } catch (error) {
       port.postMessage({
         id,
         error: error instanceof Error ? error.message : "工作台调用失败",
-        busy: queue.busy || history.busy,
+        busy: queue.busy || history.busy || handoff.busy,
       });
     }
   },

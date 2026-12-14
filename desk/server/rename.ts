@@ -11,6 +11,7 @@ const readResult = z.object({
 export async function syncNames(
   home: string,
   names: Map<string, string>,
+  localRpc?: Rpc,
 ): Promise<void | "local"> {
   const socket = parentSocket(home);
   const rename = async (rpc: Rpc) => {
@@ -23,8 +24,16 @@ export async function syncNames(
         throw Error("Codex 会话名称回读不一致");
     }
   };
-  if (socket) return withDesktop(socket, rename);
-  await withServer(home, rename);
+  if (socket) {
+    try {
+      return await withDesktop(socket, rename);
+    } catch (error) {
+      // A newly forked chat can still be loading in the desktop process.
+      if (!localRpc) throw error;
+    }
+  }
+  if (localRpc) await rename(localRpc);
+  else await withServer(home, rename);
   return "local";
 }
 
@@ -60,4 +69,24 @@ export async function saveWithNames(
   } catch {
     throw Error("Codex 已改名，但任务发生变化。请刷新看板后重新保存。");
   }
+}
+
+export async function syncDraftName(
+  store: Store,
+  home: string,
+  sync = syncNames,
+) {
+  const pending = store.claimDraftName(Date.now());
+  if (!pending) return;
+  const { thread, name } = pending;
+  if (store.tasks().some((task) => task.links.some((link) =>
+    link.id === thread && link.alias === name,
+  ))) {
+    try {
+      await sync(home, new Map([[thread, name]]));
+    } catch {
+      return; // The newly sent thread may still be loading. Retry on a later scan.
+    }
+  }
+  store.finishDraftName(thread);
 }

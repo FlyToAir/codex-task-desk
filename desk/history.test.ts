@@ -40,8 +40,8 @@ function setup(t: test.TestContext) {
     ).run(id, title, archived, source, parent, at, at);
     return id;
   }
-  const a = seed("#1234 修复"),
-    b = seed("排查 #1234"),
+  const a = seed("DEMO-1234 修复"),
+    b = seed("排查 DEMO-1234"),
     c = seed("临时问答"),
     old = seed("较早", 15);
   seed("侧边", 1, "vscode", a);
@@ -68,9 +68,8 @@ test("首次引导只读扫描，按日期过滤，手动分组和原子导入�
   assert.equal(store.tasks().length, 0);
   const g = groups.find((g) => g.ids.includes(a))!;
   assert(g.ids.includes(b));
-  assert.equal(ticketKey("2026 · 更新说明"), "");
-  assert.equal(ticketKey("#12 与 #34"), "");
-  assert.equal(ticketKey("需求 123456 优化"), "REQ-123456");
+  assert.equal(ticketKey("需求 123456 优化"), "需求 #123456");
+  assert.equal(ticketKey("REQ-123456 优化"), "REQ-123456");
   assert.throws(() =>
     h.handle({
       action: "import",

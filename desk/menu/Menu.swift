@@ -35,6 +35,7 @@ struct Snapshot: Decodable {
   let items: [Entry]
   let alerts: [Entry]
   let connected: Bool
+  let shortcut: ShortcutPreference?
   let error: Bool
 }
 let groupNames = ["执行异常", "等待决策", "结束未读", "执行中"]
@@ -93,6 +94,7 @@ func icon(_ size: CGFloat, _ dot: NSColor? = nil, app: Bool = false) -> NSImage 
 
 final class Model: ObservableObject {
   @Published var shortcutFailed = false
+  @Published var shortcutLabel = ShortcutPreference.standard.label
   @Published var items: [Entry] = []
   @Published var status = "正在同步"
   @Published var auth = "正在检查"
@@ -232,7 +234,11 @@ struct MenuView: View {
             Image(nsImage: icon(25, app: true))
             Text("任务工作台").font(.system(size: 14, weight: .semibold))
             Spacer()
-            Text(model.shortcutFailed ? "⌥⌘K 不可用" : "打开看板  ⌥⌘K").font(.caption).foregroundStyle(.secondary).help("在 ChatGPT 中打开看板，再按一次返回上一个会话")
+            if let label = model.shortcutLabel {
+              Text(model.shortcutFailed ? label + " 不可用" : "打开看板  " + label)
+                .font(.caption).foregroundStyle(.secondary)
+                .help(model.shortcutFailed ? "快捷键可能已被占用。请在工作台设置中修改。" : "在 ChatGPT 中打开看板，再按一次返回上一个会话")
+            }
             Image(systemName: "arrow.up.right").font(.caption)
           }
           .padding(.horizontal, 9).frame(height: 37).contentShape(Rectangle())
@@ -426,6 +432,8 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
   func record() {
     let state: [String: Any] = [
       "shortcutActive": shortcut.active, "shortcutError": shortcut.error,
+      "shortcutLabel": shortcut.preference.label ?? "",
+      "shortcutCheckedAt": Int(Date().timeIntervalSince1970),
       "pid": ProcessInfo.processInfo.processIdentifier, "permission": model.auth,
       "sync": model.status, "count": model.items.filter { $0.group < 3 }.count,
       "running": model.items.filter { $0.group == 3 }.count, "visible": bar?.isVisible ?? false,
@@ -533,6 +541,10 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
       model.status = "本地数据暂不可用"
       record()
       return
+    }
+    if let preference = snapshot.shortcut {
+      shortcut.update(preference)
+      model.shortcutLabel = shortcut.preference.label
     }
     model.status = snapshot.connected ? "实时同步" : "本地记录"
     model.items = snapshot.items
