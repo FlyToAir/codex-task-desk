@@ -24,6 +24,8 @@ import { capture, CodexExec, SummaryQueue } from "./ai.js";
 import { Handoff } from "./handoff.js";
 import { handoffDirectory } from "./handoff-file.js";
 import { History, readIndex } from "./history.js";
+import { QuotaReader } from "./quota.js";
+import { week } from "../quota.js";
 const home: string = workerData.home;
 let chats = new Map<string, Conversation>();
 const store: Store = new Store(home, (t) =>
@@ -31,6 +33,7 @@ const store: Store = new Store(home, (t) =>
 );
 const history = new History(store, home);
 const handoff = new Handoff(store, home);
+const quota = new QuotaReader(home, store.db);
 
 function readTicketRules() {
   try {
@@ -123,7 +126,7 @@ async function snapshot(): Promise<DeskData> {
   } catch {
     problem = "无法同步新增主会话，请检查本地 Codex 索引版本。";
   }
-  const tasks = store.tasks(),
+  const tasks = store.snapshotTasks(),
     kinds = store.kinds(),
     progress = store.kinds("progress"),
     settings = store.settings();
@@ -231,8 +234,18 @@ const handlers: Handlers = {
   desk_history: (args) => history.handle(args),
   desk_fork: (args) => forkChat(store, home, args),
   desk_chat: ({ id, draft }) => newChat(store, home, id, draft),
-  desk_usage: ({ from, mode, taskId }) =>
-    store.usage.report(from, mode, taskId),
+  desk_usage: async ({ from, mode, taskId }) => {
+    const report = store.usage.report(from, mode, taskId);
+    // Add the local breakdown to the unfiltered weekly report. Keep the
+    // existing read-only host protocol and older AI usage clients compatible.
+    if (taskId || mode !== "all" || from !== week()[0]) return report;
+    const ids = store.tasks().flatMap(t => t.links.map(l => l.id));
+    try {
+      return { ...report, quota: await quota.read(ids) };
+    } catch {
+      return { ...report, quotaError: "无法读取本机会话统计，请检查 Codex 索引后刷新。" };
+    }
+  },
   desk_snapshot: snapshot,
   desk_preview: ({ id, since }) => {
     const parent = parents.get(id);

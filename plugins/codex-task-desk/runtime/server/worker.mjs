@@ -3506,8 +3506,8 @@ var require_websocket_server = __commonJS({
        */
       shouldHandle(req) {
         if (this.options.path) {
-          const index = req.url.indexOf("?");
-          const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
+          const index2 = req.url.indexOf("?");
+          const pathname = index2 !== -1 ? req.url.slice(0, index2) : req.url;
           if (pathname !== this.options.path) return false;
         }
         return true;
@@ -3721,7 +3721,7 @@ var require_websocket_server = __commonJS({
 // desk/server/worker.ts
 import { readFileSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join15 } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 
 // node_modules/zod/v4/classic/external.js
@@ -6793,13 +6793,13 @@ var CC_SANITIZE = /[- ]/g;
 function isLuhnAlgo(digits) {
   let length = digits.length;
   let bit = 1;
-  let sum = 0;
+  let sum2 = 0;
   while (length) {
     const value = digits.charCodeAt(--length) - 48;
     bit ^= 1;
-    sum += bit ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][value] : value;
+    sum2 += bit ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][value] : value;
   }
-  return sum % 10 === 0;
+  return sum2 % 10 === 0;
 }
 function isValidCreditCard(input2) {
   if (!creditCard.test(input2))
@@ -7108,11 +7108,11 @@ function capSize(inst, size) {
 var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
 var mapSize = (input2) => input2 instanceof Map ? input2.size : -1;
 var setSize = (input2) => input2 instanceof Set ? input2.size : -1;
-function handleArrayResult(result, final, index) {
+function handleArrayResult(result, final, index2) {
   if (result.issues.length) {
-    final.issues.push(...prefixIssues(index, result.issues));
+    final.issues.push(...prefixIssues(index2, result.issues));
   }
-  final.value[index] = result.value;
+  final.value[index2] = result.value;
 }
 var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
   $ZodType.init(inst, def);
@@ -7724,14 +7724,14 @@ function mergeValues(a, b) {
       return { valid: false, mergeErrorPath: [] };
     }
     const newArray = [];
-    for (let index = 0; index < a.length; index++) {
-      const itemA = a[index];
-      const itemB = b[index];
+    for (let index2 = 0; index2 < a.length; index2++) {
+      const itemA = a[index2];
+      const itemB = b[index2];
       const sharedValue = mergeValues(itemA, itemB);
       if (!sharedValue.valid) {
         return {
           valid: false,
-          mergeErrorPath: [index, ...sharedValue.mergeErrorPath]
+          mergeErrorPath: [index2, ...sharedValue.mergeErrorPath]
         };
       }
       newArray.push(sharedValue.data);
@@ -7882,11 +7882,11 @@ function getTupleOptStart(items, key2) {
   }
   return 0;
 }
-function handleTupleResult(result, final, index) {
+function handleTupleResult(result, final, index2) {
   if (result.issues.length) {
-    final.issues.push(...prefixIssues(index, result.issues));
+    final.issues.push(...prefixIssues(index2, result.issues));
   }
-  final.value[index] = result.value;
+  final.value[index2] = result.value;
 }
 function handleTupleResults(itemResults, final, items, input2, optoutStart) {
   for (let i = 0; i < items.length; i++) {
@@ -9006,16 +9006,16 @@ var memo = {
           lastCtx = ctx;
           lastBucket = bucket;
         }
-        const hit = bucket.get(input2);
-        if (hit) {
-          payload.value = hit.value;
-          if (hit.issues) {
-            if (hit.issues.length)
-              payload.issues.push(...cloneIssues(hit.issues));
+        const hit2 = bucket.get(input2);
+        if (hit2) {
+          payload.value = hit2.value;
+          if (hit2.issues) {
+            if (hit2.issues.length)
+              payload.issues.push(...cloneIssues(hit2.issues));
           } else {
             payload.memo = true;
             state.backEdges ?? (state.backEdges = /* @__PURE__ */ new WeakSet());
-            state.backEdges.add(hit.value);
+            state.backEdges.add(hit2.value);
           }
           return payload;
         }
@@ -22577,7 +22577,7 @@ function detectVersion(schema, defaultTarget) {
   return defaultTarget ?? "draft-2020-12";
 }
 function applyMinItems(items, minItems) {
-  return items.map((item, index) => index < minItems ? item : item.optional());
+  return items.map((item, index2) => index2 < minItems ? item : item.optional());
 }
 function decodeJSONPointerSegment(segment) {
   return segment.replace(/~1/g, "/").replace(/~0/g, "~");
@@ -24466,11 +24466,11 @@ function progressEvent(record2) {
     };
 }
 function appendProgress(rows, entry) {
-  const index = rows.findIndex((row2) => row2.id === entry.id);
-  if (index >= 0) {
-    const prev = rows[index];
+  const index2 = rows.findIndex((row2) => row2.id === entry.id);
+  if (index2 >= 0) {
+    const prev = rows[index2];
     if (entry.kind === "message" && entry.text.length > prev.text.length)
-      rows[index] = { ...entry, at: prev.at };
+      rows[index2] = { ...entry, at: prev.at };
     return;
   }
   const last = rows.at(-1);
@@ -24553,8 +24553,8 @@ function inputState(turnId, items, previous) {
   };
   for (const item of items) {
     if (item?.type === "agentMessage" && typeof item.id === "string" && Array.isArray(item.questions))
-      item.questions.forEach((question, index) => {
-        const id3 = JSON.stringify(["request_user_input_async", item.id, index]);
+      item.questions.forEach((question, index2) => {
+        const id3 = JSON.stringify(["request_user_input_async", item.id, index2]);
         state.questions.add(id3);
         if (state.answered.has(id3)) return;
         const known = state.pending.get(id3);
@@ -24598,7 +24598,7 @@ var mode = (value) => value === "plan" || value === "default" ? value : null;
 function userText(payload) {
   const kinds = payload.internal_chat_message_metadata_passthrough?.content_item_kinds;
   const parts = (Array.isArray(payload.content) ? payload.content : []).filter(
-    (part, index) => (part?.type === "input_text" || part?.type === "text") && typeof part.text === "string" && (!Array.isArray(kinds) || kinds[index] === "user.text")
+    (part, index2) => (part?.type === "input_text" || part?.type === "text") && typeof part.text === "string" && (!Array.isArray(kinds) || kinds[index2] === "user.text")
   ).map((part) => part.text);
   if (!parts.length) return null;
   const text2 = parts.join("\n");
@@ -25200,9 +25200,9 @@ async function readLocalData(home2, selection = null, mainThreadIds, withSides =
     const monitoring = /* @__PURE__ */ new Map();
     for (let offset = 0; offset < threads.length; offset += 8)
       await Promise.all(
-        threads.slice(offset, offset + 8).map(async (thread, index) => {
+        threads.slice(offset, offset + 8).map(async (thread, index2) => {
           thread.goalStatus = goals ? goals.has(thread.id) ? goals.get(thread.id) : "none" : null;
-          const path = rows[offset + index].rollout_path;
+          const path = rows[offset + index2].rollout_path;
           if (typeof path === "string" && path) {
             const { monitoringThreadIds, ...metadata } = await (mainThreadIds ? deskReader : turnUsageReader).read(path, !!thread.attachedTo || sideCounts.has(thread.id));
             Object.assign(thread, metadata);
@@ -26106,8 +26106,8 @@ function asyncRequest(threadId, state) {
   for (const item of items) {
     if (item?.type !== "agentMessage" || !Array.isArray(item.questions))
       continue;
-    for (const [index, question] of item.questions.entries()) {
-      const id3 = JSON.stringify(["request_user_input_async", item.id, index]);
+    for (const [index2, question] of item.questions.entries()) {
+      const id3 = JSON.stringify(["request_user_input_async", item.id, index2]);
       if (!pending2.has(id3)) continue;
       if (typeof question?.title !== "string" || !question.title.trim() || question.options != null && (!Array.isArray(question.options) || question.options.some(
         (option) => typeof option !== "string"
@@ -26830,8 +26830,8 @@ var StatusBridge = class {
   /** 合并本地索引、远程缓存和桌面实时状态，生成当前看板快照。 */
   async snapshot(selection = null, observedThreadIds) {
     const cached2 = this.cache;
-    const hit = cached2 && cached2.selection === selection && Date.now() - cached2.at < 1e3;
-    const local = hit ? cached2.data : await readLocalData(this.home, selection, this.primaryIds?.(), !!this.primaryIds);
+    const hit2 = cached2 && cached2.selection === selection && Date.now() - cached2.at < 1e3;
+    const local = hit2 ? cached2.data : await readLocalData(this.home, selection, this.primaryIds?.(), !!this.primaryIds);
     const observed = new Set(observedThreadIds);
     if (this.primaryIds && observed.size) {
       for (const child of local.threads) {
@@ -26840,7 +26840,7 @@ var StatusBridge = class {
       }
     }
     const added = observedThreadIds === void 0 ? [] : this.observeDesktop([...observed]);
-    if (!hit) this.cache = { at: Date.now(), selection, data: local };
+    if (!hit2) this.cache = { at: Date.now(), selection, data: local };
     const remote = this.primaryIds ? { threads: [], hosts: [] } : this.remoteData.readCached();
     const threads = this.primaryIds ? /* @__PURE__ */ new Map() : new Map(this.ephemeral);
     for (const thread of local.threads) threads.set(thread.id, thread);
@@ -26982,9 +26982,9 @@ function readMarks(db, threads) {
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_marks'"
   ).get())
     return marks;
-  const index = new Map(threads.map((t) => [t.id, t]));
+  const index2 = new Map(threads.map((t) => [t.id, t]));
   for (const row2 of db.prepare("SELECT * FROM session_marks").all()) {
-    const t = index.get(row2.id);
+    const t = index2.get(row2.id);
     if (!t || !sessionStates.includes(row2.state) || row2.scope !== scopeOf(t))
       continue;
     if (row2.state === "\u7ED3\u675F\u672A\u8BFB" && row2.native_unread && groupUnread(t) === false) {
@@ -27570,6 +27570,79 @@ async function newChat(store2, home2, id3, draft, open3 = openDraft) {
   return { opened: true };
 }
 
+// desk/server/task-times.ts
+import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
+import { join as join8 } from "node:path";
+function installTaskTimes(db, home2) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_times(
+      id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, closed_at INTEGER,
+      created_estimated INTEGER NOT NULL DEFAULT 0,
+      closed_estimated INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TRIGGER IF NOT EXISTS task_created AFTER INSERT ON tasks BEGIN
+      INSERT INTO task_times(id, created_at, closed_at)
+      VALUES(NEW.id, round(unixepoch('subsec')*1000),
+        CASE WHEN NEW.body->>'stage'='done' THEN round(unixepoch('subsec')*1000) END);
+    END;
+    CREATE TRIGGER IF NOT EXISTS task_stage_changed AFTER UPDATE OF body ON tasks
+    WHEN (OLD.body->>'stage'='done') <> (NEW.body->>'stage'='done') BEGIN
+      UPDATE task_times SET closed_estimated=0,
+        closed_at=CASE WHEN NEW.body->>'stage'='done' THEN round(unixepoch('subsec')*1000) END
+        WHERE id=NEW.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS task_removed AFTER DELETE ON tasks BEGIN
+      DELETE FROM task_times WHERE id=OLD.id;
+    END;
+  `);
+  const missing = "SELECT id,body,updated FROM tasks WHERE id NOT IN (SELECT id FROM task_times)";
+  if (!db.prepare(missing + " LIMIT 1").get()) return;
+  let index2;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = db.prepare(missing).all();
+    const created = /* @__PURE__ */ new Map();
+    try {
+      index2 = new DatabaseSync3(join8(home2, "state_5.sqlite"), {
+        readOnly: true
+      });
+      const find = index2.prepare(
+        "SELECT created_at_ms FROM threads WHERE id=?"
+      );
+      for (const row2 of rows) {
+        for (const link of JSON.parse(String(row2.body)).links ?? []) {
+          const at = Number(find.get(link.id)?.created_at_ms);
+          if (Number.isSafeInteger(at) && at > 0) created.set(link.id, at);
+        }
+      }
+    } catch {
+    }
+    const insert = db.prepare(
+      "INSERT INTO task_times(id,created_at,closed_at,created_estimated,closed_estimated) VALUES(?,?,?,1,?)"
+    );
+    for (const row2 of rows) {
+      const task = JSON.parse(String(row2.body));
+      const updated = Number(row2.updated);
+      const closed = task.stage === "done";
+      let first = Infinity;
+      for (const link of task.links ?? [])
+        first = Math.min(first, created.get(link.id) ?? Infinity);
+      insert.run(
+        row2.id,
+        Math.min(first, updated),
+        closed ? updated : null,
+        Number(closed)
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error62) {
+    db.exec("ROLLBACK");
+    throw error62;
+  } finally {
+    index2?.close();
+  }
+}
+
 // desk/usage.ts
 function empty() {
   return {
@@ -27750,9 +27823,9 @@ var UsageLog = class {
 };
 
 // desk/server/store.ts
-import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 import { mkdirSync as mkdirSync2 } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 import { randomUUID as randomUUID5 } from "node:crypto";
 var defaultStatuses = [
   "\u65B9\u6848\u4E2D",
@@ -27767,9 +27840,9 @@ var defaultStatuses = [
 var Store = class {
   constructor(home2, fingerprint) {
     this.fingerprint = fingerprint;
-    const dir = join8(home2, "task-desk");
+    const dir = join9(home2, "task-desk");
     mkdirSync2(dir, { recursive: true, mode: 448 });
-    this.db = new DatabaseSync3(join8(dir, "desk.sqlite"));
+    this.db = new DatabaseSync4(join9(dir, "desk.sqlite"));
     this.db.exec(`PRAGMA busy_timeout=4000;
  CREATE TABLE IF NOT EXISTS fork_leases(task TEXT NOT NULL,source TEXT NOT NULL,lease TEXT PRIMARY KEY,expires INTEGER NOT NULL,UNIQUE(task,source));
  CREATE TABLE IF NOT EXISTS chat_drafts(token TEXT PRIMARY KEY,task TEXT NOT NULL,cwd TEXT NOT NULL,created INTEGER NOT NULL);
@@ -27783,6 +27856,7 @@ var Store = class {
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL, updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS summaries(id TEXT PRIMARY KEY, fingerprint TEXT, result TEXT, updated TEXT, error TEXT, attempted TEXT, lease TEXT, expires INTEGER);`);
     this.db.prepare("DELETE FROM chat_drafts WHERE created<?").run(Date.now() - 864e5);
+    installTaskTimes(this.db, home2);
     this.usage = new UsageLog(this.db);
   }
   fingerprint;
@@ -27931,7 +28005,7 @@ var Store = class {
       from.links = [];
       from.stage = "done";
       from.version++;
-      this.db.prepare("UPDATE tasks SET body=? WHERE id=?").run(JSON.stringify(from), source);
+      this.db.prepare("UPDATE tasks SET body=?,updated=? WHERE id=?").run(JSON.stringify(from), Date.now(), source);
       this.db.prepare("DELETE FROM summaries WHERE id=?").run(source);
       this.db.exec("COMMIT");
     } catch (e) {
@@ -28054,6 +28128,18 @@ var Store = class {
   }
   configure(options) {
     this.db.prepare("INSERT OR REPLACE INTO preferences VALUES('options',?)").run(JSON.stringify(settingsSchema.parse({ ...this.settings(), ...options })));
+  }
+  snapshotTasks() {
+    return this.db.prepare(`
+      SELECT body, created_at, closed_at, created_estimated, closed_estimated
+      FROM tasks JOIN task_times USING(id) ORDER BY tasks.rowid DESC
+    `).all().map((row2) => ({
+      ...taskSchema.parse(JSON.parse(String(row2.body))),
+      createdAt: Number(row2.created_at),
+      closedAt: row2.closed_at == null ? void 0 : Number(row2.closed_at),
+      createdEstimated: !!row2.created_estimated,
+      closedEstimated: !!row2.closed_estimated
+    }));
   }
   tasks() {
     return this.db.prepare("SELECT body FROM tasks ORDER BY rowid DESC").all().map((row2) => taskSchema.parse(JSON.parse(String(row2.body))));
@@ -28185,7 +28271,7 @@ import { execFile as execFile4 } from "node:child_process";
 import { createHash as createHash4, randomUUID as randomUUID6 } from "node:crypto";
 import { mkdtemp, writeFile, readFile as readFile4, rm } from "node:fs/promises";
 import { existsSync as existsSync3 } from "node:fs";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify as promisify4 } from "node:util";
 
@@ -28317,10 +28403,10 @@ function handoffFailure(stdout, stderr) {
 async function runStructured(schema, prompt, options, meter, handoff3) {
   const signal = handoff3?.signal;
   signal?.throwIfAborted();
-  const dir = await mkdtemp(join9(tmpdir(), "task-desk-"));
+  const dir = await mkdtemp(join10(tmpdir(), "task-desk-"));
   try {
     await writeFile(
-      join9(dir, "schema.json"),
+      join10(dir, "schema.json"),
       JSON.stringify(external_exports.toJSONSchema(schema, { target: "draft-7" }))
     );
     const bin = [
@@ -28377,7 +28463,7 @@ async function runStructured(schema, prompt, options, meter, handoff3) {
       child.stdin?.end(prompt);
     });
     return schema.parse(
-      JSON.parse(await readFile4(join9(dir, "answer.json"), "utf8"))
+      JSON.parse(await readFile4(join10(dir, "answer.json"), "utf8"))
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -28588,14 +28674,14 @@ var SummaryQueue = class {
 // desk/server/handoff.ts
 import { createHash as createHash6, randomUUID as randomUUID7, randomBytes as randomBytes2 } from "node:crypto";
 import { realpathSync as realpathSync4, statSync as statSync5, rmSync as rmSync2 } from "node:fs";
-import { isAbsolute as isAbsolute3, join as join11 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join12 } from "node:path";
 
 // desk/server/handoff-history.ts
 import { createHash as createHash5 } from "node:crypto";
 import { createReadStream as createReadStream2, realpathSync as realpathSync3, statSync as statSync4 } from "node:fs";
 import { createInterface as createInterface2 } from "node:readline";
-import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
-import { join as join10, resolve as resolve3, relative as relative2, isAbsolute as isAbsolute2 } from "node:path";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
+import { join as join11, resolve as resolve3, relative as relative2, isAbsolute as isAbsolute2 } from "node:path";
 import { pipeline as pipeline2, Transform as Transform2 } from "node:stream";
 import * as zlib2 from "node:zlib";
 var hash3 = (s) => createHash5("sha256").update(s).digest("hex");
@@ -28645,7 +28731,7 @@ function limitDecodedLog() {
 }
 async function collectHandoff(home2, source, signal, recordLimit = Infinity) {
   signal?.throwIfAborted();
-  const db = new DatabaseSync4(join10(home2, "state_5.sqlite"), { readOnly: true });
+  const db = new DatabaseSync5(join11(home2, "state_5.sqlite"), { readOnly: true });
   const records = [], serialized = [], seen = /* @__PURE__ */ new Set(), visiting = /* @__PURE__ */ new Set();
   let files = 0, images = 0, inProgress = false, cwd = "", chars = 0;
   async function visit2(id3, cutoff = Infinity) {
@@ -28815,30 +28901,30 @@ function compactHandoffInput(records) {
   const selected = /* @__PURE__ */ new Map();
   let remaining = historyBudget - Buffer.byteLength(JSON.stringify(sources)) - 64;
   let shortened = 0;
-  const add = (index, limit, minRemaining) => {
-    if (selected.has(index)) return;
-    const [source, ordinal, at, role, text2] = rows[index];
+  const add2 = (index2, limit, minRemaining) => {
+    if (selected.has(index2)) return;
+    const [source, ordinal, at, role, text2] = rows[index2];
     const shortenedText = excerpt(text2, limit);
     const row2 = [source, ordinal, at, role, shortenedText];
     const bytes = Buffer.byteLength(JSON.stringify(row2)) + 1;
     if (remaining - bytes < minRemaining) return;
-    selected.set(index, row2);
+    selected.set(index2, row2);
     remaining -= bytes;
     if (shortenedText !== text2) shortened++;
   };
-  const latest = rows.map((_, index) => index).reverse();
-  for (const i of latest.slice(0, 12)) add(i, 1400, 35 * 1024);
+  const latest = rows.map((_, index2) => index2).reverse();
+  for (const i of latest.slice(0, 12)) add2(i, 1400, 35 * 1024);
   for (const i of latest.filter((i2) => records[i2].role === compacted).slice(0, 3))
-    add(i, 2e3, 29 * 1024);
+    add2(i, 2e3, 29 * 1024);
   const users = latest.filter((i) => records[i].role === user);
   const userLimit = Math.max(120, Math.min(900, Math.floor(22 * 1024 / Math.max(1, users.length)) - 90));
-  for (const i of [...users.slice(-3).reverse(), ...users]) add(i, userLimit, 9 * 1024);
+  for (const i of [...users.slice(-3).reverse(), ...users]) add2(i, userLimit, 9 * 1024);
   for (const i of latest) {
     const record2 = records[i];
     if (record2.channel === "final" || record2.role === "assistant" && evidence.test(record2.text))
-      add(i, 950, 2500);
+      add2(i, 950, 2500);
   }
-  for (const i of latest) add(i, 550, 0);
+  for (const i of latest) add2(i, 550, 0);
   return {
     history: { sources, rows: [...selected].sort(([a], [b]) => a - b).map(([, row2]) => row2) },
     omitted: rows.length - selected.size,
@@ -29128,22 +29214,22 @@ var Handoff = class {
       check2();
       job.phase = "reading";
       this.update(key2, job);
-      const snapshot2 = await this.read(this.home, source, signal);
-      if (snapshot2.inProgress || await this.isRunning(source, signal))
+      const snapshot3 = await this.read(this.home, source, signal);
+      if (snapshot3.inProgress || await this.isRunning(source, signal))
         job.snapshotAt = job.startedAt;
       check2();
       const options = this.store.settings();
       const task = this.task(id3, source), context = this.context(id3, source, job.snapshotAt);
-      job.fingerprint = digest2([snapshot2.fingerprint, options.model, options.effort, context]);
+      job.fingerprint = digest2([snapshot3.fingerprint, options.model, options.effort, context]);
       if (!force && previous.state === "ready" && previous.fingerprint === job.fingerprint) {
         Object.assign(job, previous, { runId: job.runId });
         return;
       }
       Object.assign(job, {
         phase: "summarizing",
-        messages: snapshot2.messages,
-        files: snapshot2.files,
-        images: snapshot2.images
+        messages: snapshot3.messages,
+        files: snapshot3.files,
+        images: snapshot3.images
       });
       const cacheKey = (input2) => digest2(["handoff-v2", input2, options.model, options.effort]);
       const readCache = this.store.db.prepare("SELECT body FROM handoff_cache WHERE key=?");
@@ -29195,10 +29281,10 @@ var Handoff = class {
           this.store.usage.finish(lease, success2, tokens);
         }
       };
-      const inputs2 = snapshot2.chunks.map((chunk, i) => ({
+      const inputs2 = snapshot3.chunks.map((chunk, i) => ({
         context,
         part: i + 1,
-        total: snapshot2.chunks.length,
+        total: snapshot3.chunks.length,
         history: redact(chunk)
       }));
       const summarizeInParts = async () => {
@@ -29231,7 +29317,7 @@ var Handoff = class {
           parts
         }, "\u5408\u5E76");
       };
-      const compact2 = compactHandoffInput(snapshot2.records);
+      const compact2 = compactHandoffInput(snapshot3.records);
       const single = {
         context,
         part: 1,
@@ -29348,25 +29434,25 @@ var Handoff = class {
     const job = this.status(id3, source);
     if (job.state !== "ready" || job.fingerprint !== input2.fingerprint)
       throw Error("\u8BF7\u5148\u751F\u6210\u6709\u6548\u6458\u8981");
-    const snapshot2 = await this.read(
+    const snapshot3 = await this.read(
       this.home,
       source,
       void 0,
       job.snapshotAt ? job.messages : void 0
     ), options = this.store.settings();
     if (digest2([
-      snapshot2.fingerprint,
+      snapshot3.fingerprint,
       options.model,
       options.effort,
       this.context(id3, source, job.snapshotAt)
     ]) !== input2.fingerprint)
       throw Error("\u6765\u6E90\u6216\u4EFB\u52A1\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5148\u66F4\u65B0\u6458\u8981\uFF1B\u672A\u521B\u5EFA\u8349\u7A3F\u6216\u5DE5\u4F5C\u6811");
-    if (!isAbsolute3(snapshot2.cwd) || !statSync5(snapshot2.cwd, { throwIfNoEntry: false })?.isDirectory())
+    if (!isAbsolute3(snapshot3.cwd) || !statSync5(snapshot3.cwd, { throwIfNoEntry: false })?.isDirectory())
       throw Error("\u6765\u6E90\u76EE\u5F55\u4E0D\u53EF\u7528");
     const token = randomBytes2(10).toString("hex"), now2 = Date.now();
     const summary = redact(input2.summary.trim());
     const note = job.snapshotAt ? "\u6765\u6E90\u4F1A\u8BDD\u5728\u751F\u6210\u65F6\u4ECD\u5728\u6267\u884C\u3002\u6458\u8981\u4EC5\u542B\u622A\u81F3 " + new Date(job.snapshotAt).toLocaleString("zh-CN", { hour12: false }) + " \u5DF2\u4FDD\u5B58\u7684\u8BB0\u5F55\u3002" : "";
-    const file2 = join11(handoffDirectory(this.home), handoffFilename(task.title, token, now2));
+    const file2 = join12(handoffDirectory(this.home), handoffFilename(task.title, token, now2));
     const pathCodeFence = "`".repeat(1 + Math.max(0, ...(file2.match(/`+/g) ?? []).map((run) => run.length)));
     const highlights = handoffHighlights(summary);
     const message = [
@@ -29385,7 +29471,7 @@ ${input2.message.trim() || "\u8BF7\u5148\u7406\u89E3\u4EA4\u63A5\u5185\u5BB9\uFF
       url3.searchParams.set("prompt", message);
       return url3.href;
     };
-    if (makeUrl(snapshot2.cwd).length > 1e5)
+    if (makeUrl(snapshot3.cwd).length > 1e5)
       throw Error("\u6458\u8981\u8349\u7A3F\u94FE\u63A5\u8D85\u8FC7\u5B89\u5168\u9884\u7B97\uFF0C\u8BF7\u7F29\u77ED\u6458\u8981\u540E\u91CD\u8BD5\uFF1B\u672A\u521B\u5EFA\u5DE5\u4F5C\u6811");
     this.store.db.prepare(
       "INSERT INTO handoff_drafts VALUES(?,?,?,?,?,NULL,NULL,?,'preparing')"
@@ -29403,8 +29489,8 @@ ${input2.message.trim() || "\u8BF7\u5148\u7406\u89E3\u4EA4\u63A5\u5185\u5BB9\uFF
       try {
         this.store.reserveFork(id3, source, lease);
         const title = input2.name?.trim() || task.title.slice(0, 100) + " \xB7 \u6458\u8981\u7EED\u804A";
-        const threadId = await this.createSharedThread(request, source, snapshot2.cwd, title);
-        const expected = realpathSync4(snapshot2.cwd);
+        const threadId = await this.createSharedThread(request, source, snapshot3.cwd, title);
+        const expected = realpathSync4(snapshot3.cwd);
         checkDirectory(expected, primaryDirectories(this.home, [source])[0]);
         [cwd] = primaryDirectories(this.home, [threadId]);
         checkDirectory(expected, cwd);
@@ -29420,7 +29506,7 @@ ${input2.message.trim() || "\u8BF7\u5148\u7406\u89E3\u4EA4\u63A5\u5185\u5BB9\uFF
         this.store.db.prepare("DELETE FROM fork_leases WHERE lease=?").run(lease);
       }
     } else {
-      cwd = this.makeWorktree(snapshot2.cwd).cwd;
+      cwd = this.makeWorktree(snapshot3.cwd).cwd;
       url2 = makeUrl(cwd);
       this.recordDraft(request, token, id3, cwd, url2, now2, input2.name);
     }
@@ -29438,8 +29524,8 @@ ${input2.message.trim() || "\u8BF7\u5148\u7406\u89E3\u4EA4\u63A5\u5185\u5BB9\uFF
 
 // desk/server/history.ts
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
-import { join as join12, basename as basename6 } from "node:path";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
+import { join as join13, basename as basename6 } from "node:path";
 var modelOutput = external_exports.object({
   groups: external_exports.array(
     external_exports.object({
@@ -29460,7 +29546,7 @@ var publicRow = ({ id: id3, title, project, at, ticket }) => ({
   ticket
 });
 function readIndex(home2, from, ids2) {
-  const db = new DatabaseSync5(join12(home2, "state_5.sqlite"), { readOnly: true });
+  const db = new DatabaseSync6(join13(home2, "state_5.sqlite"), { readOnly: true });
   try {
     const first = db.prepare("PRAGMA table_info(threads)").all().some((r) => r.name === "first_user_message") ? "substr(first_user_message,1,280)" : "''";
     const sql = `SELECT id,name,title,cwd,created_at_ms,updated_at_ms,rollout_path,${ids2 ? first : "''"} AS first FROM threads WHERE archived=0${deskScope} AND (created_at_ms>=? OR updated_at_ms>=?) ${ids2 ? "AND id IN (" + ids2.map(() => "?").join(",") + ")" : ""} ORDER BY updated_at_ms DESC`;
@@ -29686,6 +29772,335 @@ var History = class {
   }
 };
 
+// desk/server/quota.ts
+import { createReadStream as createReadStream3 } from "node:fs";
+import { realpath, stat as stat2 } from "node:fs/promises";
+import { join as join14, relative as relative3, isAbsolute as isAbsolute4 } from "node:path";
+import { createInterface as createInterface3 } from "node:readline";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+
+// desk/quota.ts
+function gapIndex(ms) {
+  const hours = ms / 36e5;
+  return hours < 1 ? 0 : hours < 6 ? 1 : hours < 24 ? 2 : 3;
+}
+function week(now2 = /* @__PURE__ */ new Date()) {
+  return Array.from(
+    { length: 7 },
+    (_, i) => new Date(
+      now2.getFullYear(),
+      now2.getMonth(),
+      now2.getDate() - 6 + i
+    ).getTime()
+  );
+}
+var emptySpend = () => ({ input: 0, output: 0, cached: 0 });
+function add(a, b) {
+  a.input += b.input;
+  a.output += b.output;
+  a.cached = a.cached === null || b.cached === null ? null : a.cached + b.cached;
+  return a;
+}
+function sum(xs) {
+  return xs.reduce(add, emptySpend());
+}
+function hit(a) {
+  return a.input && a.cached !== null ? a.cached / a.input : null;
+}
+function median(values) {
+  const xs = values.filter((n) => Number.isSafeInteger(n) && n > 0).sort((a, b) => a - b);
+  if (xs.length < 3) return null;
+  return Math.round((xs[xs.length - 1 >> 1] + xs[xs.length >> 1]) / 2);
+}
+
+// desk/server/quota.ts
+var valid = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+function snapshot(raw, at) {
+  if (!raw || (raw.limit_id ?? raw.limitId ?? "codex") !== "codex") return null;
+  const windows = [];
+  for (const part of [raw.primary, raw.secondary]) {
+    const used = part?.used_percent ?? part?.usedPercent, minutes = part?.window_minutes ?? part?.windowDurationMins, reset = part?.resets_at ?? part?.resetsAt;
+    if (!valid(minutes) || !minutes || !Number.isFinite(used) || used < 0 || used > 100)
+      continue;
+    windows.push({
+      used,
+      minutes,
+      reset: valid(reset) && reset > 0 ? reset * 1e3 : null
+    });
+  }
+  const plan = raw.plan_type ?? raw.planType;
+  return windows.length ? { at, windows, plan: typeof plan === "string" ? plan : void 0 } : null;
+}
+function newest(list, i, x) {
+  if (x && i >= 0 && (list[i]?.at ?? 0) < x.at) list[i] = x;
+}
+var Ledger = class {
+  constructor(dates) {
+    this.dates = dates;
+  }
+  dates;
+  days = Array.from({ length: 7 }, emptySpend);
+  snapshots = Array(7).fill(null);
+  turns = 0;
+  recent = [];
+  window = null;
+  incomplete = false;
+  first = null;
+  starts = [];
+  lastAt;
+  model;
+  samples = [];
+  pendingTurn;
+  user = false;
+  currentModel;
+  lastKey = "";
+  lastTurn = "";
+  accept = (line) => {
+    if (!line.includes("token_count") && !line.includes("task_started") && !line.includes('"compacted"') && !line.includes('"turn_context"') && !line.includes('"context_compacted"') && !(this.pendingTurn && line.includes('"user"')))
+      return;
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (e?.type === "turn_context") {
+      this.currentModel = typeof e.payload?.model === "string" ? e.payload.model : void 0;
+      return;
+    }
+    if (e?.type === "response_item" && e.payload?.role === "user") {
+      this.user = true;
+      return;
+    }
+    if (e?.type === "compacted" || e?.type === "event_msg" && e.payload?.type === "context_compacted") {
+      this.starts = [];
+      this.lastAt = void 0;
+      this.recent = [];
+      this.window = null;
+      return;
+    }
+    if (e?.type !== "event_msg") return;
+    const p = e.payload;
+    if (p?.type === "task_started") {
+      if (!p.turn_id || p.turn_id !== this.lastTurn) this.turns++;
+      this.lastTurn = p.turn_id;
+      this.pendingTurn = Date.parse(e.timestamp);
+      this.user = false;
+      return;
+    }
+    if (p?.type !== "token_count") return;
+    const at = Date.parse(e.timestamp);
+    if (!Number.isFinite(at)) return;
+    let day = this.dates.length - 1;
+    while (day >= 0 && this.dates[day] > at) day--;
+    if (day >= 0) newest(this.snapshots, day, snapshot(p.rate_limits, at));
+    if (!p.info) return;
+    const {
+      total_token_usage: t,
+      last_token_usage: last,
+      model_context_window: window
+    } = p.info;
+    const key2 = valid(t?.total_tokens) ? String(t.total_tokens) : valid(t?.input_tokens) && valid(t?.output_tokens) ? t.input_tokens + ":" + t.output_tokens : "";
+    if (!key2 || !valid(last?.input_tokens) || !valid(last?.output_tokens)) {
+      this.incomplete = true;
+      return;
+    }
+    if (this.lastKey === key2) return;
+    this.lastKey = key2;
+    if (!last.input_tokens && !last.output_tokens) return;
+    const cached2 = last.cached_input_tokens;
+    const spend = {
+      input: last.input_tokens,
+      output: last.output_tokens,
+      cached: valid(cached2) && cached2 <= last.input_tokens ? cached2 : null
+    };
+    if (this.pendingTurn && this.user && at >= this.pendingTurn) {
+      const prior = this.recent.at(-1), rate = hit(spend);
+      if (this.lastAt && prior && this.pendingTurn >= this.lastAt && this.model && this.model === this.currentModel && this.recent.length === 3 && prior.input >= 64e3 && (hit(prior) ?? 0) >= 0.95 && (hit(sum(this.recent)) ?? 0) >= 0.95 && rate !== null)
+        this.samples.push({
+          model: this.model,
+          bucket: gapIndex(this.pendingTurn - this.lastAt),
+          cold: rate < 0.1
+        });
+      this.starts.push(spend);
+      if (this.starts.length > 5) this.starts.shift();
+    }
+    this.pendingTurn = void 0;
+    this.lastAt = at;
+    this.model = this.currentModel;
+    this.first ??= spend.input;
+    if (day >= 0) add(this.days[day], spend);
+    this.window = valid(window) ? window : null;
+    this.recent.push(spend);
+    if (this.recent.length > 3) this.recent.shift();
+  };
+};
+function index(home2, ids2, tokens) {
+  const db = new DatabaseSync7(join14(home2, "state_5.sqlite"), { readOnly: true });
+  try {
+    const rows = db.prepare(
+      `SELECT id,attached_thread_parent_id AS parent,coalesce(nullif(name,''),title,'') AS title,rollout_path AS path,
+   CASE WHEN instr(first_user_message,'[Task Desk:') > 0
+     THEN substr(first_user_message,instr(first_user_message,'[Task Desk:')+11,20) END AS marker
+   FROM threads WHERE (id IN (SELECT value FROM json_each(?1)) OR attached_thread_parent_id IN (SELECT value FROM json_each(?1)))${deskUserScope}
+   ORDER BY created_at_ms,id`
+    ).all({ "1": JSON.stringify(ids2) });
+    return rows.map((r) => ({
+      id: String(r.id),
+      parent: r.parent ? String(r.parent) : null,
+      title: String(r.title).slice(0, 140),
+      path: String(r.path),
+      handoff: tokens.has(String(r.marker))
+    }));
+  } finally {
+    db.close();
+  }
+}
+async function liveQuota(home2) {
+  try {
+    return await withServer(
+      home2,
+      async (rpc) => {
+        const result = await rpc("account/rateLimits/read", {});
+        return snapshot(
+          result.rateLimitsByLimitId?.codex ?? result.rateLimits,
+          Date.now()
+        );
+      },
+      AbortSignal.timeout(5e3)
+    );
+  } catch {
+    return null;
+  }
+}
+var QuotaReader = class {
+  constructor(home2, db, readLive = liveQuota) {
+    this.home = home2;
+    this.db = db;
+    this.readLive = readLive;
+  }
+  home;
+  db;
+  readLive;
+  cache = /* @__PURE__ */ new Map();
+  pending;
+  account;
+  base;
+  async ledger(row2, dates) {
+    let path;
+    try {
+      path = await realpath(row2.path);
+    } catch {
+      if (!row2.path.endsWith(".jsonl")) throw Error();
+      path = await realpath(row2.path + ".zst");
+    }
+    this.base ??= Promise.all(
+      ["sessions", "archived_sessions"].map(
+        (d) => realpath(join14(this.home, d)).catch(() => "")
+      )
+    );
+    if (!/\.jsonl(\.zst)?$/.test(path) || !(await this.base).some((root) => {
+      const rel = relative3(root, path);
+      return root && !rel.startsWith("..") && !isAbsolute4(rel);
+    }))
+      throw Error();
+    const meta3 = await stat2(path);
+    if (!meta3.isFile() || !meta3.size) throw Error();
+    const key2 = [path, meta3.size, meta3.mtimeMs, dates[0]].join(":");
+    const old = this.cache.get(row2.id);
+    if (old?.key === key2) return old.data;
+    const data = new Ledger(dates);
+    if (path.endsWith(".zst")) await readArchive(path, data.accept);
+    else {
+      const input2 = createReadStream3(path, { end: meta3.size - 1 });
+      const lines = createInterface3({ input: input2, crlfDelay: Infinity });
+      try {
+        for await (const line of lines) data.accept(line);
+      } finally {
+        lines.close();
+        input2.destroy();
+      }
+    }
+    this.cache.set(row2.id, { key: key2, data });
+    return data;
+  }
+  read(ids2) {
+    this.pending ??= this.collect([...new Set(ids2)]).finally(() => {
+      this.pending = void 0;
+    });
+    return this.pending;
+  }
+  async collect(ids2) {
+    const dates = week(), sessions = [], snapshots = Array(7).fill(null);
+    const generated = this.db.prepare(
+      `SELECT json_extract(tokens,'$.input')+json_extract(tokens,'$.output') AS cost FROM desk_usage WHERE outcome='success' AND json_extract(participants,'$[0].name')='\u4EA4\u63A5\u6458\u8981 \xB7 \u5FEB\u901F\u6458\u8981' AND tokens IS NOT NULL ORDER BY at DESC LIMIT 50`
+    ).all().map((r) => Number(r.cost));
+    const tokens = new Set(
+      this.db.prepare("SELECT token FROM handoff_drafts WHERE state='opened'").all().map((r) => String(r.token))
+    );
+    const rows = index(this.home, ids2, tokens);
+    if (!this.account || Date.now() - this.account.at > 6e4)
+      this.account = {
+        at: Date.now(),
+        value: this.readLive(this.home).catch(() => null)
+      };
+    const first = [];
+    const bins = () => Array.from({ length: 4 }, () => ({ count: 0, cold: 0 }));
+    const history2 = { all: bins(), models: /* @__PURE__ */ Object.create(null) };
+    const seen = new Set(rows.map((r) => r.id));
+    for (const id3 of this.cache.keys())
+      if (!seen.has(id3)) this.cache.delete(id3);
+    let missing = ids2.filter((id3) => !seen.has(id3)).length;
+    for (const row2 of rows) {
+      try {
+        const data = await this.ledger(row2, dates);
+        if (row2.handoff && data.first) first.push(data.first);
+        data.snapshots.forEach((p, i) => newest(snapshots, i, p));
+        if (data.incomplete) missing++;
+        const { id: id3, parent, title } = row2, { turns, recent, days, window, incomplete } = data;
+        if (!parent && !incomplete)
+          for (const sample of data.samples) {
+            const byModel = history2.models[sample.model] ??= bins();
+            for (const bin of [
+              byModel[sample.bucket],
+              history2.all[sample.bucket]
+            ]) {
+              bin.count++;
+              if (sample.cold) bin.cold++;
+            }
+          }
+        sessions.push({
+          starts: data.starts,
+          model: data.model,
+          lastAt: data.lastAt,
+          id: id3,
+          parent,
+          title,
+          turns,
+          recent,
+          days,
+          window,
+          incomplete
+        });
+      } catch {
+        missing++;
+      }
+    }
+    const live = await this.account.value;
+    if (live && live.at >= dates[6]) newest(snapshots, 6, live);
+    return {
+      history: history2,
+      dates,
+      sessions,
+      snapshots,
+      live,
+      missing,
+      summary: median(generated),
+      first: median(first)
+    };
+  }
+};
+
 // desk/server/worker.ts
 var home = workerData.home;
 var chats = /* @__PURE__ */ new Map();
@@ -29695,10 +30110,11 @@ var store = new Store(
 );
 var history = new History(store, home);
 var handoff2 = new Handoff(store, home);
+var quota = new QuotaReader(home, store.db);
 function readTicketRules() {
   try {
     return JSON.parse(
-      readFileSync(join13(home, "task-desk", "ticket-links.json"), "utf8")
+      readFileSync(join15(home, "task-desk", "ticket-links.json"), "utf8")
     );
   } catch {
     return void 0;
@@ -29715,7 +30131,7 @@ var bridge = new StatusBridge({
 function catalog() {
   try {
     const { models: models2 } = JSON.parse(
-      readFileSync(join13(home, "models_cache.json"), "utf8")
+      readFileSync(join15(home, "models_cache.json"), "utf8")
     );
     return models2.filter((m) => m.visibility === "list").map((m) => ({
       slug: m.slug,
@@ -29755,7 +30171,7 @@ var parents = /* @__PURE__ */ new Map();
 var pending = /* @__PURE__ */ new Map();
 function shortcutStatus(settings) {
   try {
-    const path = join13(homedir3(), "Library/Application Support/Task Desk Menu/status.json");
+    const path = join15(homedir3(), "Library/Application Support/Task Desk Menu/status.json");
     const status = JSON.parse(readFileSync(path, "utf8"));
     if (!Number.isSafeInteger(status.pid) || status.pid <= 0) return "offline";
     process.kill(status.pid, 0);
@@ -29770,7 +30186,7 @@ function shortcutStatus(settings) {
     return "offline";
   }
 }
-async function snapshot() {
+async function snapshot2() {
   let problem = "";
   try {
     if (!started && history.welcome() && store.tasks().length)
@@ -29783,7 +30199,7 @@ async function snapshot() {
   } catch {
     problem = "\u65E0\u6CD5\u540C\u6B65\u65B0\u589E\u4E3B\u4F1A\u8BDD\uFF0C\u8BF7\u68C0\u67E5\u672C\u5730 Codex \u7D22\u5F15\u7248\u672C\u3002";
   }
-  const tasks = store.tasks(), kinds = store.kinds(), progress = store.kinds("progress"), settings = store.settings();
+  const tasks = store.snapshotTasks(), kinds = store.kinds(), progress = store.kinds("progress"), settings = store.settings();
   const ids2 = tasks.filter((t) => t.stage !== "done").flatMap((t) => t.links.map((l) => l.id));
   const observed = [...new Set(ids2)].slice(0, 200);
   if (!tasks.some((t) => t.links.length)) {
@@ -29877,8 +30293,17 @@ var handlers = {
   desk_history: (args) => history.handle(args),
   desk_fork: (args) => forkChat(store, home, args),
   desk_chat: ({ id: id3, draft }) => newChat(store, home, id3, draft),
-  desk_usage: ({ from, mode: mode2, taskId }) => store.usage.report(from, mode2, taskId),
-  desk_snapshot: snapshot,
+  desk_usage: async ({ from, mode: mode2, taskId }) => {
+    const report = store.usage.report(from, mode2, taskId);
+    if (taskId || mode2 !== "all" || from !== week()[0]) return report;
+    const ids2 = store.tasks().flatMap((t) => t.links.map((l) => l.id));
+    try {
+      return { ...report, quota: await quota.read(ids2) };
+    } catch {
+      return { ...report, quotaError: "\u65E0\u6CD5\u8BFB\u53D6\u672C\u673A\u4F1A\u8BDD\u7EDF\u8BA1\uFF0C\u8BF7\u68C0\u67E5 Codex \u7D22\u5F15\u540E\u5237\u65B0\u3002" };
+    }
+  },
+  desk_snapshot: snapshot2,
   desk_preview: ({ id: id3, since: since2 }) => {
     const parent = parents.get(id3);
     if (!chats.has(parent ?? id3)) throw Error("\u8BF7\u5148\u5237\u65B0\u5173\u8054\u4F1A\u8BDD");
@@ -29921,7 +30346,7 @@ var handlers = {
     return store.settings();
   },
   desk_summarize: async ({ id: id3 }) => {
-    if (!chats.size) await snapshot();
+    if (!chats.size) await snapshot2();
     const t = store.get(id3);
     if (!t || t.stage === "done" || !capture(t, chats, store.settings()).ready)
       throw Error("\u8BF7\u786E\u8BA4\u6240\u6709\u5173\u8054\u4E3B\u4F1A\u8BDD\u7684\u6700\u65B0\u4E00\u8F6E\u5DF2\u7ED3\u675F\uFF0C\u5E76\u6709\u53EF\u8BFB\u7684\u95EE\u7B54\u3002");

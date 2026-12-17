@@ -1,3 +1,4 @@
+import { installTaskTimes } from "./task-times.js";
 import { UsageLog } from "./usage.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -48,6 +49,7 @@ export class Store {
     this.db
       .prepare("DELETE FROM chat_drafts WHERE created<?")
       .run(Date.now() - 86400000);
+    installTaskTimes(this.db, home);
     this.usage = new UsageLog(this.db);
   }
   recordDraftName(token: string, name: string, now: number) {
@@ -262,8 +264,8 @@ export class Store {
       from.stage = "done";
       from.version++;
       this.db
-        .prepare("UPDATE tasks SET body=? WHERE id=?")
-        .run(JSON.stringify(from), source);
+        .prepare("UPDATE tasks SET body=?,updated=? WHERE id=?")
+        .run(JSON.stringify(from), Date.now(), source);
       this.db.prepare("DELETE FROM summaries WHERE id=?").run(source);
       this.db.exec("COMMIT");
     } catch (e) {
@@ -416,6 +418,18 @@ export class Store {
     this.db
       .prepare("INSERT OR REPLACE INTO preferences VALUES('options',?)")
       .run(JSON.stringify(settingsSchema.parse({ ...this.settings(), ...options })));
+  }
+  snapshotTasks(): Task[] {
+    return this.db.prepare(`
+      SELECT body, created_at, closed_at, created_estimated, closed_estimated
+      FROM tasks JOIN task_times USING(id) ORDER BY tasks.rowid DESC
+    `).all().map(row => ({
+      ...taskSchema.parse(JSON.parse(String(row.body))),
+      createdAt: Number(row.created_at),
+      closedAt: row.closed_at == null ? undefined : Number(row.closed_at),
+      createdEstimated: !!row.created_estimated,
+      closedEstimated: !!row.closed_estimated,
+    }));
   }
   tasks(): Task[] {
     return (

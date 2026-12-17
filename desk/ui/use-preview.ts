@@ -139,7 +139,7 @@ export function usePreview() {
     function scrolling(event: Event) {
       if (
         event.target instanceof Element &&
-        event.target.closest(".kind-menu, .peek")
+        event.target.closest(".kind-menu, .peek, .q-pop")
       )
         return;
       document

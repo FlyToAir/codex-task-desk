@@ -75,7 +75,13 @@ export const taskSchema = z
     (t) => new Set(t.links.map((l) => l.id)).size === t.links.length,
     "会话重复",
   );
-export type Task = z.infer<typeof taskSchema>;
+// Read-only snapshot metadata. The save schema strips client-provided times.
+export type Task = z.infer<typeof taskSchema> & {
+  createdAt?: number;
+  closedAt?: number;
+  createdEstimated?: boolean;
+  closedEstimated?: boolean;
+};
 export const answer = z.object({
   progress: z.string().nullable(),
   summary: z.string(),

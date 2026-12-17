@@ -1,3 +1,4 @@
+import { timeLabel } from "../closed";
 import React, { useEffect, useRef, useState } from "react";
 import { sourceOf, sourceNumber, ticketTitle, sourceLabels } from "../ticket";
 import { call } from "./client";
@@ -151,6 +152,10 @@ export function Editor({
           save({ ...t, title, source });
         }}
       >
+        {!linksOnly && t.createdAt && <small>
+          创建于 {timeLabel(t.createdAt, t.createdEstimated)}
+          {t.closedAt && " · 关闭于 " + timeLabel(t.closedAt, t.closedEstimated)}
+        </small>}
         {linksOnly ? (
           <strong>{t.title}</strong>
         ) : (

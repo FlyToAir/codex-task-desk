@@ -33,10 +33,10 @@ import {
   type SessionState,
   displayState,
   stages,
-  signals,
 } from "../model";
 import { Welcome, ImportHistory } from "./history";
 import { Usage } from "./usage";
+import { QuotaView } from "./quota";
 import { NewChat } from "./new-chat";
 import { useOrganize } from "./organize";
 import { TaskNotes } from "./task-notes";
@@ -48,14 +48,14 @@ import { usePreview } from "./use-preview";
 import { SideList } from "./side-chats";
 import { SessionStatePicker } from "./session-state";
 import { statusColor, statusColorStyle } from "./status-color";
+import { ClosedBoard } from "./closed";
+import { timeLabel } from "../closed";
 import "./style.css";
 
 const tabs = {
   board: "任务看板",
-  inbox: "待我处理",
-  threads: "关联会话",
-  planned: "待开始",
   done: "已关闭",
+  quota: "额度消耗",
 };
 type Tab = keyof typeof tabs;
 const dateKey = () => new Date().toLocaleDateString("sv-SE");
@@ -76,7 +76,7 @@ declare global {
 function App() {
   const initial = window.taskDeskResume;
   const [data, setData] = useState<DeskData | undefined>(initial?.data),
-    [tab, view] = useState<Tab>(initial?.tab ?? "board"),
+    [tab, view] = useState<Tab>(initial?.tab === "done" || initial?.tab === "quota" ? initial.tab : "board"),
     [text, search] = useState(initial?.text ?? ""),
     [project, scope] = useState(initial?.project ?? ""),
     [kindFilter, setKindFilter] = useState(initial?.kindFilter ?? ""),
@@ -95,6 +95,7 @@ function App() {
     [error, warn] = useState(""),
     [mutating, lock] = useState(false),
     [undo, setUndo] = useState<Task[]>([]),
+    [expandedClosed, expandClosed] = useState<string[]>([]),
     [fold, collapse] = useState<string[]>(initial?.fold ?? []),
     [over, highlight] = useState(""),
     [undoState, setUndoState] = useState<{
@@ -210,7 +211,7 @@ function App() {
     () =>
       observeInbox(() => {
         if (locked.current) return;
-        view("inbox");
+        view("board");
         scope("");
         setKindFilter("");
         search("");
@@ -334,22 +335,12 @@ function App() {
         ].join(" "),
       ),
   );
-  const reasons = (t: Task) => signals(t, byId, today);
-  const active = visible.filter((t) =>
-    ["active", "review", "follow"].includes(t.stage),
-  );
-  const pending = visible.filter((t) => reasons(t).length);
+  const active = visible.filter(t => t.stage !== "done");
+  const planned = active.filter(t => t.stage === "planned");
   const wip = tasks.filter((t) =>
     ["active", "review"].includes(t.stage),
   ).length;
-  const belongs = (t: Task) =>
-    tab === "board"
-      ? active.includes(t)
-      : tab === "threads"
-        ? t.links.length > 0
-        : tab === "inbox"
-          ? pending.includes(t)
-          : t.stage === tab;
+  const belongs = (t: Task) => tab === "board" ? t.stage !== "done" : t.stage === tab;
   const task = visible.find(
     (t) => t.id === selected && (belongs(t) || !!modal),
   );
@@ -357,10 +348,8 @@ function App() {
   const undoChat = undoState && byId.get(undoState.id);
   const counts = {
     board: active.length,
-    inbox: pending.length,
-    threads: new Set(visible.flatMap((t) => t.links.map((l) => l.id))).size,
-    planned: visible.filter((t) => t.stage === "planned").length,
     done: visible.filter((t) => t.stage === "done").length,
+    quota: 0,
   };
   async function setSession(
     c: Conversation,
@@ -422,13 +411,7 @@ function App() {
   }
   function save(t: Task, accepted = false) {
     void mutate("save", { task: t, accepted }, () => {
-      view(
-        t.stage === "done"
-          ? "done"
-          : t.stage === "planned"
-            ? "planned"
-            : "board",
-      );
+      view(t.stage === "done" ? "done" : "board");
       if (project && project !== t.project) scope("");
       if (kindFilter && kindFilter !== t.kind) setKindFilter("");
       search("");
@@ -609,7 +592,7 @@ function App() {
             >
               <span className="thread-copy">
                 <span className="thread-name">{display}</span>
-                {ai?.summary && (t.links.length > 1 || tab === "threads") && (
+                {ai?.summary && t.links.length > 1 && (
                   <small className="chat-progress">
                     {results[t.id]?.stale ? "上次 · " : ""}
                     {ai.summary}
@@ -755,11 +738,7 @@ function App() {
             <button
               className="fold-control"
               aria-expanded={!folded}
-              onClick={() =>
-                collapse(
-                  folded ? fold.filter((i) => i !== t.id) : [...fold, t.id],
-                )
-              }
+              onClick={() => toggleLinks(t)}
             >
               {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
               {folded ? "展开会话" : "收起会话"}
@@ -975,8 +954,14 @@ function App() {
       </>
     );
   }
+  function toggleLinks(t: Task) {
+    const toggle = (ids: string[]) => ids.includes(t.id)
+      ? ids.filter(id => id !== t.id) : [...ids, t.id];
+    if (t.stage === "done") expandClosed(toggle);
+    else collapse(toggle);
+  }
   function card(t: Task) {
-    const folded = fold.includes(t.id);
+    const folded = t.stage === "done" ? !expandedClosed.includes(t.id) : fold.includes(t.id);
     const source = sourceOf(t);
     const parsed = ticketTitle(t.title);
     const ticket = source
@@ -1080,13 +1065,21 @@ function App() {
             </>
           )}
         </div>
+        {t.stage === "done" && (
+          <div className="closed-info">
+            <small>{t.closedAt ? timeLabel(t.closedAt, t.closedEstimated) + " 关闭" : "关闭时间未知"}</small>
+            {t.links.length > 0 && <button className="flat" aria-expanded={!folded} onClick={() => toggleLinks(t)}>
+              {folded ? <ChevronRight size={14}/> : <ChevronDown size={14}/>}
+              {t.links.length} 个会话
+            </button>}
+          </div>
+        )}
         {!folded && t.links.length > 0 && (
           <div className="conversation-group">
             {t.links.map((l) => link(t, l))}
           </div>
         )}
         <div className="badges">
-          {tab === "inbox" && reasons(t).map((s) => <small key={s}>{s}</small>)}
           {tab === "board" &&
             t.stage === "follow" &&
             t.due &&
@@ -1191,20 +1184,6 @@ function App() {
       </article>
     );
   }
-  const queueOrder = [
-    "待用户输入",
-    "待操作确认",
-    "执行失败",
-    "已中断",
-    "受阻",
-    "回看逾期",
-    "今天回看",
-    "结束未读",
-    "待验收",
-    "待定下一步",
-  ];
-  const priority = (t: Task) =>
-    Math.min(...reasons(t).map((s) => queueOrder.indexOf(s)));
   return (
     <main>
       <header>
@@ -1310,11 +1289,13 @@ function App() {
                 void refresh();
             }}
           >
-            {tabs[k]} <small>{counts[k]}</small>
+            {k === "quota" && <ChartColumn size={15} />}
+            {tabs[k]}
+            {k !== "quota" && <small>{counts[k]}</small>}
           </button>
         ))}
       </nav>
-      <div className="filters row">
+      {tab !== "quota" && <div className="filters row">
         <select
           aria-label="项目筛选"
           value={project}
@@ -1352,14 +1333,16 @@ function App() {
             </option>
           ))}
         </select>
-        <small className={"end " + (wip > settings.limit ? "warn" : "")}>
+        {tab === "done" ? (
+          <small className="end">按关闭时间倒序 · {counts.done} 项</small>
+        ) : <small className={"end " + (wip > settings.limit ? "warn" : "")}>
           全局推进与验收 {wip} / {settings.limit}
-        </small>
-      </div>
+        </small>}
+      </div>}
       {(data.error || error) && !draft && !modal && (
         <p role="alert">{error || data.error}</p>
       )}
-      {!tasks.length && data.welcome ? null : !tasks.length ? (
+      {tab === "quota" ? <QuotaView tasks={tasks} /> : !tasks.length && data.welcome ? null : !tasks.length ? (
         <section className="empty">
           <Layers size={32} />
           <h2>从一个任务开始</h2>
@@ -1368,85 +1351,45 @@ function App() {
           <button onClick={create}>创建任务并关联会话</button>
         </section>
       ) : tab === "board" ? (
-        <div className="lanes">
-          {(["active", "review", "follow"] as const).map((s, i) => {
-            const items = active.filter((t) => t.stage === s);
-            const Icon = [Layers, ClipboardCheck, CalendarClock][i];
-            return (
-              <section
-                key={s}
-                className={over === s ? "over" : ""}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  highlight(s);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  highlight("");
-                  const t = active.find(
-                    (x) => x.id === e.dataTransfer.getData("text/plain"),
-                  );
-                  if (t) move(t, s);
-                }}
-              >
-                <h2>
-                  <Icon size={16} />
-                  {stages[s]} <small>{items.length}</small>
-                </h2>
-                {items.map(card)}
-                {!items.length && <p className="hint">拖入任务</p>}
-              </section>
-            );
-          })}
-        </div>
+        <>
+          <div className="lanes">
+            {(["active", "review", "follow"] as const).map((s, i) => {
+              const items = active.filter((t) => t.stage === s);
+              const Icon = [Layers, ClipboardCheck, CalendarClock][i];
+              return (
+                <section
+                  key={s}
+                  className={over === s ? "over" : ""}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    highlight(s);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    highlight("");
+                    const t = active.find(
+                      (x) => x.id === e.dataTransfer.getData("text/plain"),
+                    );
+                    if (t) move(t, s);
+                  }}
+                >
+                  <h2>
+                    <Icon size={16} />
+                    {stages[s]} <small>{items.length}</small>
+                  </h2>
+                  {items.map(card)}
+                  {!items.length && <p className="hint">拖入任务</p>}
+                </section>
+              );
+            })}
+          </div>
+          {planned.length > 0 && <section className="planned-tasks">
+            <h2>待开始 <small>{planned.length}</small></h2>
+            <div className="list">{planned.map(card)}</div>
+          </section>}
+        </>
       ) : (
-        <div className="list">
-          {tab === "threads"
-            ? chats
-                .filter((c) =>
-                  visible.some((t) => t.links.some((l) => l.id === c.id)),
-                )
-                .map((c) => {
-                  const owners = visible.filter((t) =>
-                    t.links.some((l) => l.id === c.id),
-                  );
-                  const t = owners[0];
-                  return (
-                    <article key={c.id}>
-                      {link(
-                        t,
-                        t.links.find((l) => l.id === c.id)!,
-                      )}
-                      <div className="row">
-                        {owners.map((o) => (
-                          <button
-                            key={o.id}
-                            className="flat muted"
-                            title="查看关联任务"
-                            onClick={() => {
-                              dismissPreview();
-                              search(o.title);
-                              view(
-                                o.stage === "done" || o.stage === "planned"
-                                  ? o.stage
-                                  : "board",
-                              );
-                              select(o.id);
-                            }}
-                          >
-                            {o.title}
-                          </button>
-                        ))}
-                      </div>
-                    </article>
-                  );
-                })
-            : (tab === "inbox"
-                ? pending.sort((a, b) => priority(a) - priority(b))
-                : visible.filter(belongs)
-              ).map(card)}
-          {!counts[tab] && <p className="hint">当前视图暂无内容</p>}
-        </div>
+        <ClosedBoard tasks={visible} card={card} filtering={!!(text.trim() || project || kindFilter)} />
       )}
       {chatDraft && (
         <NewChat
@@ -1554,11 +1497,7 @@ function App() {
                   "merge",
                   { source: task.id, target, version: task.version },
                   () => {
-                    view(
-                      tasks.find((t) => t.id === target)?.stage === "planned"
-                        ? "planned"
-                        : "board",
-                    );
+                    view("board");
                     select("");
                     scope("");
                     setKindFilter("");

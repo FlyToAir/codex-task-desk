@@ -2038,3 +2038,26 @@ dialog label.shortcut-toggle {
 .organize-info span {
   flex: 1;
 }
+.closed-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.closed-info button.flat { color: var(--accent); font-size: 12px; }
+.closed-lanes h2 { flex-wrap: wrap; }
+.closed-lanes .range { margin-left: auto; }
+.closed-month, .planned-tasks {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.closed-month summary, .planned-tasks h2 {
+  padding: 12px 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.closed-month summary { cursor: pointer; }
+.closed-month small, .planned-tasks small { margin-left: 6px; }
