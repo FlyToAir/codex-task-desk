@@ -5,13 +5,16 @@ import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { type Handlers, type Method, inputs } from "./api.js";
 import {
+  readLocalData,
   recentPrimary,
   searchPrimary,
   validPrimary,
 } from "../../server/local-data.js";
 import { StatusBridge } from "../../server/status-bridge.js";
 import type { Thread } from "../../shared/types.js";
-import { conversationState } from "./status.js";
+import { markRead, readMarks, scopeOf, setMark } from "./session-marks.js";
+import { PreviewReader } from "./preview.js";
+import { conversationState, groupThreads } from "./status.js";
 import { defaultShortcut, shortcutModifiers, type Conversation, type DeskData, type Model, type Settings } from "../model.js";
 import { saveWithNames, syncDraftName } from "./rename.js";
 import { forkChat } from "./fork.js";
@@ -20,9 +23,12 @@ import { Store } from "./store.js";
 import { capture, CodexExec, SummaryQueue } from "./ai.js";
 import { Handoff } from "./handoff.js";
 import { handoffDirectory } from "./handoff-file.js";
-import { History } from "./history.js";
+import { History, readIndex } from "./history.js";
 const home: string = workerData.home;
-const store = new Store(home);
+let chats = new Map<string, Conversation>();
+const store: Store = new Store(home, (t) =>
+  capture(t, chats, store.settings()).hash,
+);
 const history = new History(store, home);
 const handoff = new Handoff(store, home);
 
@@ -59,11 +65,12 @@ function catalog(): Model[] {
   }
 }
 const models = catalog();
-let chats = new Map<string, Conversation>();
-const queue = new SummaryQueue(store, new CodexExec(), () => ({
-  chats,
-  options: store.settings(),
-}));
+const queue = new SummaryQueue(
+  store,
+  new CodexExec(),
+  () => ({ chats, options: store.settings() }),
+  (ids) => new Map(readIndex(home, 0, ids).map((row) => [row.id, row.first])),
+);
 function compact(t: Thread): Conversation {
   const turn = t.turnUsage;
   const state = conversationState(t);
@@ -82,6 +89,8 @@ function compact(t: Thread): Conversation {
     unread: t.unread,
   };
 }
+const preview = new PreviewReader(home);
+const parents = new Map<string,string>();
 const pending = new Map<string, { hash: string; since: number }>();
 function shortcutStatus(settings: Settings): DeskData["shortcutStatus"] {
   try {
@@ -128,6 +137,7 @@ async function snapshot(): Promise<DeskData> {
       started = false;
     }
     chats.clear();
+    parents.clear();
     pending.clear();
     return {
       tasks,
@@ -149,11 +159,14 @@ async function snapshot(): Promise<DeskData> {
     started = true;
   }
   const data = await bridge.snapshot(null, observed);
-  chats = new Map(
-    data.threads
-      .filter((c) => c.kind === "user")
-      .map((t) => [t.id, compact(t)]),
-  );
+  const groups = groupThreads(data.threads);
+  // Summaries and forks still operate on the actual root thread only.
+  chats = new Map(groups.map((t) => [t.id, compact(t)]));
+  parents.clear();
+  for (const t of groups) {
+    for (const side of t.sides ?? []) parents.set(side.id, t.id);
+  }
+  const marks = readMarks(store.db, groups);
   const results: DeskData["results"] = {};
   for (const t of tasks) {
     const { hash, ready } = capture(t, chats, settings);
@@ -189,7 +202,12 @@ async function snapshot(): Promise<DeskData> {
     progress,
     models,
     results,
-    chats: [...chats.values()],
+    chats: groups.map((t) => ({
+      ...chats.get(t.id)!,
+      sides: t.sides?.map(compact),
+      mark: marks.get(t.id),
+      statusKey: scopeOf(t),
+    })),
     live: data.connection.state === "connected",
     error: data.sources.metadataError || problem,
   };
@@ -216,6 +234,23 @@ const handlers: Handlers = {
   desk_usage: ({ from, mode, taskId }) =>
     store.usage.report(from, mode, taskId),
   desk_snapshot: snapshot,
+  desk_preview: ({ id, since }) => {
+    const parent = parents.get(id);
+    if (!chats.has(parent ?? id)) throw Error("请先刷新关联会话");
+    return preview.read(id, since, () => bridge.observedTurn(id), parent);
+  },
+  desk_session: async (args) => {
+    if (args.opened) {
+      // The native receipt or the menu may have acknowledged this exact mark already.
+      if (!args.revision || args.state !== "结束已读") throw Error("无效的阅读回执");
+      return { changed: !!markRead(store.db, args.id, args.revision) };
+    }
+    const data = await readLocalData(home, null, [args.id], true);
+    const thread = groupThreads(data.threads).find((t) => t.id === args.id);
+    if (!thread || !store.tasks().some((task) => task.links.some((l) => l.id === args.id)))
+      throw Error("会话未同步或已解除关联，请刷新看板");
+    return setMark(store.db, thread, args);
+  },
   desk_search: ({ query }) => ({ hits: searchPrimary(home, query) }),
   desk_close: ({ id, version }) => store.quickClose(id, version),
   desk_save: ({ task, accepted }) => {
@@ -252,8 +287,9 @@ const handlers: Handlers = {
     const t = store.get(id);
     if (!t || t.stage === "done" || !capture(t, chats, store.settings()).ready)
       throw Error("请确认所有关联主会话的最新一轮已结束，并有可读的问答。");
-    queue.enqueue(id, true);
-    return { queued: true };
+    const request = queue.enqueue(id, true);
+    if (!request) throw Error("该任务正在整理，请稍后再试");
+    return { queued: true, request };
   },
 };
 const port = parentPort!;

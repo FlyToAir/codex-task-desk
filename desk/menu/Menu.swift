@@ -10,7 +10,10 @@ struct Entry: Codable, Identifiable {
   let state: String
   let turn: String
   let at: Double
-  var key: String { id + "/" + turn + "/" + state }
+  var sideNumber: Int? = nil
+  var target: String? = nil
+  var revision: String? = nil
+  var key: String { id + "/" + turn + "/" + state + (revision.map { "/" + $0 } ?? "") }
   var group: Int {
     switch state {
     case "执行失败", "已中断": return 0
@@ -30,6 +33,27 @@ struct Entry: Codable, Identifiable {
     }
   }
   var tint: Color { [Color.red, .orange, .blue, .mint][group] }
+}
+// Scope each dismissal to one chat, turn and exception. Keep titles out of preferences.
+struct Dismissals {
+  private(set) var keys: [String]
+  init(_ saved: [String]) { keys = Array(saved.suffix(1024)) }
+  private func token(_ item: Entry) -> String {
+    item.turn.isEmpty ? item.key + "/" + String(item.at) : item.key
+  }
+  func visible(_ items: [Entry]) -> [Entry] {
+    guard !keys.isEmpty else { return items }
+    let hidden = Set(keys)
+    return items.filter { $0.group != 0 || !hidden.contains(token($0)) }
+  }
+  mutating func ignore(_ item: Entry) {
+    guard item.group == 0 else { return }
+    let key = token(item)
+    if !keys.contains(key) {
+      keys.append(key)
+      if keys.count > 1024 { keys.removeFirst() }
+    }
+  }
 }
 struct Snapshot: Decodable {
   let items: [Entry]
@@ -116,11 +140,17 @@ final class Model: ObservableObject {
   var close: () -> Void = {}
   var refresh: () -> Void = {}
   var test: () -> Void = {}
+  var ignore: (Entry) -> Void = { _ in }
+  var didRead: (String, String) -> Void = { _, _ in }
   func open(_ id: String? = nil, inbox: Bool = false) {
     let target =
       id.flatMap { UUID(uuidString: $0) != nil ? "codex://threads/" + $0 : nil } ?? baseURL
       + (inbox ? "/inbox?event=" + UUID().uuidString : "")
     if let url = URL(string: target), NSWorkspace.shared.open(url) {
+      if let id, let item = items.first(where: { $0.id == id && $0.state == "结束未读" }),
+        let revision = item.revision {
+        didRead(id, revision)
+      }
       close()
     } else {
       problem = "无法打开 Codex，请检查桌面端安装。"
@@ -130,35 +160,44 @@ final class Model: ObservableObject {
 
 struct ChatRow: View {
   let entry: Entry
+  let ignore: () -> Void
   let action: () -> Void
   @State var hover = false
   @AppStorage("compact") var compact = false
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: 10) {
-        Image(systemName: entry.symbol).frame(width: 17).foregroundStyle(
-          hover ? Color.white : entry.tint)
-        VStack(alignment: .leading, spacing: 2) {
-          Text(entry.task).font(.system(size: 13, weight: .medium)).lineLimit(1)
-          if !compact {
-            Text(entry.name).font(.system(size: 11.5)).foregroundStyle(
-              hover ? Color.white.opacity(0.86) : Color.secondary
-            ).lineLimit(1)
+    HStack(spacing: 0) {
+      Button(action: action) {
+        HStack(spacing: 10) {
+          Image(systemName: entry.symbol).frame(width: 17).foregroundStyle(
+            hover ? Color.white : entry.tint)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(entry.task + (compact ? (entry.sideNumber.map { " · 侧边 " + String($0) } ?? "") : "")).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            if !compact {
+              Text(entry.name).font(.system(size: 11.5)).foregroundStyle(
+                hover ? Color.white.opacity(0.86) : Color.secondary
+              ).lineLimit(1)
+            }
           }
-        }
-        Spacer(minLength: 2)
-        if hover {
-          Image(systemName: "arrow.up.right")
-        } else {
-          Text(Date(timeIntervalSince1970: entry.at / 1000), style: .relative).font(
-            .system(size: 11)
-          ).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 77, alignment: .trailing)
-        }
-      }.padding(.horizontal, 10).padding(.vertical, 6).contentShape(Rectangle())
-    }.buttonStyle(.plain).background(
+          Spacer(minLength: 2)
+          if hover {
+            Image(systemName: "arrow.up.right")
+          } else {
+            Text(Date(timeIntervalSince1970: entry.at / 1000), style: .relative).font(
+              .system(size: 11)
+            ).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 77, alignment: .trailing)
+          }
+        }.padding(.horizontal, 10).padding(.vertical, 6).contentShape(Rectangle())
+      }.buttonStyle(.plain).help(entry.state + " · " + entry.task + "\n" + entry.name)
+      if entry.group == 0 && hover {
+        Button(action: ignore) {
+          Image(systemName: "xmark.circle.fill").font(.system(size: 15))
+            .frame(width: 28, height: 28).contentShape(Rectangle())
+        }.buttonStyle(.plain).padding(.trailing, 4)
+          .accessibilityLabel("忽略本次异常").help("忽略本次异常，保留任务和会话")
+      }
+    }.background(
       hover ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 6)
-    ).foregroundStyle(hover ? Color.white : Color.primary).onHover { hover = $0 }.help(
-      entry.state + " · " + entry.task + "\n" + entry.name)
+    ).foregroundStyle(hover ? Color.white : Color.primary).onHover { hover = $0 }
   }
 }
 
@@ -168,6 +207,7 @@ struct MenuView: View {
   @AppStorage("sound") var sound = false
   @AppStorage("private") var privacy = false
   @AppStorage("only") var only = false
+  @AppStorage("showInterrupted") var showInterrupted = true
   @AppStorage("interrupt") var interrupt = true
   @AppStorage("quiet") var quietEnabled = false
   @AppStorage("start") var start = 22
@@ -190,6 +230,9 @@ struct MenuView: View {
           Toggle("登录时启动", isOn: Binding(get: { model.login }, set: { model.updateLogin($0) }))
           Toggle("显示待处理会话数", isOn: $count)
           Toggle("按优先级显示彩色圆点", isOn: $color)
+          Toggle("显示已中断的会话", isOn: $showInterrupted).onChange(of: showInterrupted) { _ in
+            model.refresh()
+          }
           Toggle("紧凑显示", isOn: $compact)
           Divider()
           HStack {
@@ -268,7 +311,9 @@ struct MenuView: View {
                     ).padding(.vertical, 4).contentShape(Rectangle())
                   }.buttonStyle(.plain)
                   if k != 3 || model.running {
-                    ForEach(group) { item in ChatRow(entry: item) { model.open(item.id) } }
+                    ForEach(group) { item in
+                      ChatRow(entry: item, ignore: { model.ignore(item) }) { model.open(item.target ?? item.id) }
+                    }
                   }
                   Divider().padding(.vertical, 2)
                 }
@@ -317,6 +362,8 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
   var stopping = false
   var buffer = Data()
   var last = Date()
+  var latestItems: [Entry] = []
+  var dismissed = Dismissals(prefs.stringArray(forKey: "dismissedExceptions") ?? [])
   var snoozes = [String: (Date, Set<String>)]()
   var delivered = [String: Set<String>]()
   var notificationError = ""
@@ -342,7 +389,27 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         quiet(23, 22, 8) && quiet(7, 22, 8) && !quiet(8, 22, 8) && !quiet(12, 22, 8)
           && !quiet(12, 12, 12))
       precondition(quiet(9, 9, 17) && !quiet(18, 9, 17))
-      print("quiet hours OK")
+      func sample(_ id: String, _ turn: String, _ state: String, _ at: Double = 0) -> Entry {
+        Entry(id: id, task: "task", name: "chat", state: state, turn: turn, at: at)
+      }
+      let stopped = sample("a", "1", "已中断")
+      let other = sample("b", "1", "已中断")
+      let failure = sample("a", "1", "执行失败")
+      let running = sample("a", "2", "执行中")
+      var log = Dismissals([])
+      log.ignore(stopped)
+      log.ignore(stopped)
+      log.ignore(running)
+      precondition(log.keys.count == 1)
+      let restored = Dismissals(log.keys)
+      precondition(
+        restored.visible([stopped, other, failure, running, sample("a", "2", "已中断")]).map { $0.key }
+          == [other.key, failure.key, running.key, "a/2/已中断"])
+      log.ignore(failure)
+      precondition(log.visible([stopped, failure]).isEmpty)
+      log.ignore(sample("c", "", "执行失败", 1))
+      precondition(log.visible([sample("c", "", "执行失败", 2)]).count == 1)
+      print("quiet hours and per-turn dismissal OK")
       return
     }
     let app = NSApplication.shared
@@ -353,7 +420,8 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
     prefs.register(defaults: [
-      "enabled": true, "count": true, "color": true, "interrupt": true, "start": 22, "end": 8,
+      "enabled": true, "count": true, "color": true, "interrupt": true, "showInterrupted": true,
+      "start": 22, "end": 8,
     ])
     bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     bar.button?.target = self
@@ -361,10 +429,22 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     popup.behavior = .transient
     popup.animates = false
     popup.contentViewController = NSHostingController(rootView: MenuView(model: model))
+    model.didRead = { [weak self] id, revision in
+      guard let self, self.process?.isRunning == true, let pipe = self.input,
+        var data = try? JSONEncoder().encode(["id": id, "revision": revision]) else { return }
+      data.append(10)
+      try? pipe.fileHandleForWriting.write(contentsOf: data)
+    }
     model.close = { [weak self] in self?.popup.performClose(nil) }
     model.refresh = { [weak self] in
       self?.permission()
-      self?.updateIcon()
+      self?.refreshItems()
+    }
+    model.ignore = { [weak self] item in
+      guard let self, item.group == 0 else { return }
+      self.dismissed.ignore(item)
+      prefs.set(self.dismissed.keys, forKey: "dismissedExceptions")
+      self.refreshItems()
     }
     model.test = { [weak self] in self?.send([], test: true) }
     updateIcon()
@@ -547,19 +627,15 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
       model.shortcutLabel = shortcut.preference.label
     }
     model.status = snapshot.connected ? "实时同步" : "本地记录"
-    model.items = snapshot.items
-    updateIcon()
-    let current = Set(snapshot.items.map { $0.key })
-    let obsolete = delivered.filter { $0.value.isDisjoint(with: current) }.map { $0.key }
-    if !obsolete.isEmpty {
-      center.removeDeliveredNotifications(withIdentifiers: obsolete)
-      for id in obsolete { delivered[id] = nil }
-    }
-    var events = snapshot.alerts
-    for (id, (date, keys)) in Array(snoozes) {
+    latestItems = snapshot.items
+    refreshItems()
+    var events = dismissed.visible(snapshot.alerts)
+    let active = dismissed.visible(snapshot.items)
+    let current = Set(active.map { $0.key })
+    for (id, (date, keys)) in snoozes {
       if date <= last || keys.isDisjoint(with: current) {
+        if date <= last { events += active.filter { keys.contains($0.key) } }
         snoozes[id] = nil
-        if date <= last { events += snapshot.items.filter { keys.contains($0.key) } }
       }
     }
     let chosen = events.filter {
@@ -567,6 +643,18 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         && ($0.state != "已中断" || prefs.bool(forKey: "interrupt"))
     }
     if !chosen.isEmpty { send(chosen) }
+  }
+  func refreshItems() {
+    let active = dismissed.visible(latestItems)
+    model.items =
+      prefs.bool(forKey: "showInterrupted") ? active : active.filter { $0.state != "已中断" }
+    updateIcon()
+    let current = Set(active.map { $0.key })
+    let obsolete = delivered.filter { $0.value.isDisjoint(with: current) }.map { $0.key }
+    if !obsolete.isEmpty {
+      center.removeDeliveredNotifications(withIdentifiers: obsolete)
+      for id in obsolete { delivered[id] = nil }
+    }
   }
   func send(_ items: [Entry], test: Bool = false) {
     guard permitted else {
@@ -596,7 +684,7 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
       content.title = item.state
       content.subtitle = hide ? "" : item.task
       content.body = hide ? "打开会话查看详情" : item.name
-      content.userInfo = ["thread": item.id, "keys": keys]
+      content.userInfo = ["thread": item.target ?? item.id, "keys": keys]
     } else {
       content.categoryIdentifier = "group"
       content.title = "\(items.count) 条会话需要处理"

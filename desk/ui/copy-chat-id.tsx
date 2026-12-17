@@ -20,12 +20,16 @@ async function copyText(text: string) {
     if (!document.execCommand("copy")) throw Error("复制失败");
   } finally {
     field.remove();
-    if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    if (previous instanceof HTMLElement)
+      previous.focus({ preventScroll: true });
   }
 }
 
 export function CopyChatId({ id }: { id: string }) {
-  const { threadId } = threadLocation(id);
+  return <CopyText value={threadLocation(id).threadId} label="会话 ID" />;
+}
+
+export function CopyText({ value, label }: { value: string; label: string }) {
   const [result, setResult] = useState<"copied" | "failed">();
   useEffect(() => {
     if (result !== "copied") return;
@@ -40,7 +44,7 @@ export function CopyChatId({ id }: { id: string }) {
         className="flat accent"
         onClick={async () => {
           try {
-            await copyText(threadId);
+            await copyText(value);
             setResult("copied");
           } catch {
             setResult("failed");
@@ -53,15 +57,16 @@ export function CopyChatId({ id }: { id: string }) {
           <Copy size={14} aria-hidden />
         )}
         <span aria-live="polite">
-          {result === "copied" ? "已复制" : "复制会话 ID"}
+          {result === "copied" ? "已复制" : "复制" + label}
         </span>
       </button>
       {result === "failed" && (
         <label className="copy-id-fallback">
-          <small>复制失败，可手动选择会话 ID。</small>
-          <input
+          <small>复制失败，可手动选择{label}。</small>
+          <textarea
+            rows={label === "回复" ? 3 : 1}
             readOnly
-            value={threadId}
+            value={value}
             onFocus={(event) => event.currentTarget.select()}
           />
         </label>

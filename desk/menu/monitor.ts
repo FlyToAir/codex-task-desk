@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
+import { createInterface } from "node:readline";
+import { groupThreads } from "../server/status.js";
+import { readMarks, markRead } from "../server/session-marks.js";
 import { readLocalData } from "../../server/local-data.js";
 import { privateSocket, withDesktop } from "../server/desktop-title.js";
 import { Alerts, collect, priority } from "./events.js";
@@ -78,7 +81,9 @@ function records() {
             titles.set(task.id + "/" + c.id, c.title);
       } catch {}
     }
-    const body = db.prepare("SELECT body FROM preferences WHERE key='options'").get()?.body;
+    const body = db
+      .prepare("SELECT body FROM preferences WHERE key='options'")
+      .get()?.body;
     let shortcut = defaultShortcut as z.infer<typeof shortcutSchema>;
     try {
       if (typeof body === "string")
@@ -94,10 +99,18 @@ function records() {
 async function sample() {
   const { tasks, titles, shortcut } = records();
   const ids = [...new Set(tasks.flatMap((t) => t.links.map((l) => l.id)))];
-  const data = await readLocalData(home, null, ids);
+  const data = await readLocalData(home, null, ids, true);
   if (data.metadataError) throw Error("index");
   const connected = await live(data.threads);
-  const all = collect(tasks, data.threads, titles);
+  const db = new DatabaseSync(board);
+  let all;
+  try {
+    db.exec("PRAGMA busy_timeout=1500");
+    const groups = groupThreads(data.threads);
+    all = collect(tasks, groups, titles, readMarks(db, groups));
+  } finally {
+    db.close();
+  }
   const items = all.filter((t) => priority.includes(t.state));
   return {
     items,
@@ -139,6 +152,34 @@ if (!process.argv.includes("--check")) {
     if (process.ppid !== parent) process.exit();
     void poll();
   }, 5000);
-  process.stdin.resume();
+  // Keep the 5s poll as a fallback. Board writes also wake the helper.
+  let wake: NodeJS.Timeout | undefined;
+  function changed() {
+    clearTimeout(wake);
+    wake = setTimeout(() => (polling ? changed() : void poll()), 250);
+  }
+  try {
+    const watcher = watch(board, changed);
+    watcher.on("error", () => watcher.close());
+  } catch {
+    /* Not installed yet. */
+  }
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    try {
+      const { id, revision } = z
+        .object({ id: z.uuid(), revision: z.uuid() })
+        .parse(JSON.parse(line));
+      if (!existsSync(board)) return;
+      const db = new DatabaseSync(board);
+      try {
+        db.exec("PRAGMA busy_timeout=1500");
+        if (markRead(db, id, revision)) changed();
+      } finally {
+        db.close();
+      }
+    } catch {
+      /* Ignore stale opens or legacy clients. */
+    }
+  });
   process.stdin.on("end", () => process.exit());
 }

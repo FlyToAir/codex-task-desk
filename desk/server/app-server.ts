@@ -23,7 +23,8 @@ export async function withServer<T>(
   });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   let serial = 0,
-    closed = false;
+    closed = false,
+    ownsThread = false;
   const pending = new Map<
     number,
     { resolve: (r: unknown) => void; reject: (err: Error) => void }
@@ -72,6 +73,7 @@ export async function withServer<T>(
   const rpc: Rpc = (method, params) =>
     new Promise((resolve, reject) => {
       if (closed) return reject(Error("Codex 服务不可用"));
+      if (method === "thread/start" || method === "thread/resume") ownsThread = true;
       const id = ++serial;
       pending.set(id, { resolve, reject });
       send({ id, method, params });
@@ -86,9 +88,16 @@ export async function withServer<T>(
   } finally {
     signal?.removeEventListener("abort", abort);
     clearTimeout(timer);
-    child.stdin.end();
-    const kill = setTimeout(() => child.kill(), 2000);
-    kill.unref();
-    child.once("exit", () => clearTimeout(kill));
+    if (child.exitCode === null && child.signalCode === null) {
+      const kill = setTimeout(() => child.kill(), 2000);
+      kill.unref();
+      const exited = new Promise<void>((resolve) => child.once("close", () => {
+        clearTimeout(kill);
+        resolve();
+      }));
+      child.stdin.end();
+      // The desktop cannot resume a newly saved thread while this writer is alive.
+      if (ownsThread) await exited;
+    }
   }
 }

@@ -23,6 +23,7 @@ export type HistorySnapshot = {
   messages: number;
   files: number;
   images: number;
+  inProgress?: boolean;
 };
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const maxLogBytes = 180 * 1024 * 1024;
@@ -84,6 +85,7 @@ export async function collectHandoff(
   home: string,
   source: string,
   signal?: AbortSignal,
+  recordLimit = Infinity,
 ): Promise<HistorySnapshot> {
   signal?.throwIfAborted();
   const db = new DatabaseSync(join(home, "state_5.sqlite"), { readOnly: true });
@@ -93,6 +95,7 @@ export async function collectHandoff(
     visiting = new Set<string>();
   let files = 0,
     images = 0,
+    inProgress = false,
     cwd = "",
     chars = 0;
   async function visit(id: string, cutoff = Infinity) {
@@ -115,19 +118,35 @@ export async function collectHandoff(
     let active = false;
     if (id === source) cwd = String(row.cwd);
     files++;
-    const input = createReadStream(path, { signal });
+    // Bound each read to the file as it existed when we started. The writer
+    // may keep appending messages while we read or generate the summary.
+    if (!before.size) throw Error("来源日志为空，请等待首条消息保存后重试");
+    const input = createReadStream(path, { signal, end: before.size - 1 });
     const stream = compressed
       ? pipeline(input, zstdDecoder(), limitDecodedLog(), () => {})
       : input;
     const lines = createInterface({ input: stream, crlfDelay: Infinity });
+    let partialTail = false, endsWithNewline = false;
+    if (!compressed && id === source) {
+      input.on("data", (chunk) => {
+        endsWithNewline = chunk.at(-1) === 10 || chunk.at(-1) === 13;
+      });
+    }
     try {
       for await (const line of lines) {
         signal?.throwIfAborted();
+        if (records.length >= recordLimit) break;
+        if (partialTail) throw Error("来源日志包含不完整记录，请检查来源历史");
         if (!line.trim()) continue;
         let event;
         try {
           event = JSON.parse(line);
         } catch {
+          // Only an unfinished last line of a live log can be skipped.
+          if (id === source && active && !compressed && !endsWithNewline) {
+            partialTail = true;
+            continue;
+          }
           throw Error("来源日志包含不完整记录，请等待写入结束后重试");
         }
         if (typeof event.ordinal === "number" && event.ordinal >= cutoff) break;
@@ -195,9 +214,10 @@ export async function collectHandoff(
         records.push({ ...record, channel: p.channel });
       }
       const after = statSync(path);
-      if (cutoff === Infinity && active)
-        throw Error("请等待来源本轮结束后再生成摘要");
-      if (before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs)
+      const appended = !compressed && after.size > before.size;
+      if (id === source) inProgress = active || appended;
+      if (before.ino !== after.ino ||
+          (!appended && (before.size !== after.size || before.mtimeMs !== after.mtimeMs)))
         throw Error("读取期间来源更新，请稍后重试");
     } finally {
       lines.close();
@@ -237,5 +257,6 @@ export async function collectHandoff(
     messages: records.length,
     files,
     images,
+    inProgress,
   };
 }

@@ -1,8 +1,15 @@
+import { readArchive } from "./rollout-archive.js";
+import {
+  appendProgress,
+  progressEvent,
+  type ProgressEntry,
+} from "./turn-progress.js";
 import { inputState, unansweredInput } from "./user-input.js";
 import { open, stat } from "node:fs/promises";
 import type { Thread, TurnUsage } from "../shared/types.js";
 
 type Event = {
+  progress?: ProgressEntry;
   inputItem?: object;
   type: string;
   at: string;
@@ -19,6 +26,8 @@ type Event = {
   monitoringThreadIds?: string[];
 };
 type State = {
+  progress?: ProgressEntry[];
+  latestInput?: string;
   questions?: ReturnType<typeof inputState>;
   reply?: string;
   collaborationMode: Thread["collaborationMode"];
@@ -126,7 +135,11 @@ function monitoringTargets(item: any): string[] | null {
 }
 
 // 默认只解析元数据和用户输入；个人任务看板按需提取最后回复。
-function event(line: string, withReply = false): Event | null {
+function event(
+  line: string,
+  withReply = false,
+  withProgress = false,
+): Event | null {
   if (
     !/"type"\s*:\s*"(?:event_msg|turn_context|token_usage_record|response_item)"/.test(
       line.slice(0, 200),
@@ -138,6 +151,17 @@ function event(line: string, withReply = false): Event | null {
     const p = record.payload;
     if (!p || !Number.isFinite(Date.parse(record.timestamp))) return null;
     const at = record.timestamp as string;
+    if (withProgress) {
+      const progress = progressEvent(record);
+      if (progress)
+        return {
+          type: "progress",
+          at,
+          progress,
+          id:
+            p.turn_id ?? p.internal_chat_message_metadata_passthrough?.turn_id,
+        };
+    }
     if (
       withReply &&
       record.type === "event_msg" &&
@@ -163,6 +187,7 @@ function event(line: string, withReply = false): Event | null {
     ) {
       return {
         type: "final_reply",
+        id: p.internal_chat_message_metadata_passthrough?.turn_id,
         at,
         reply: p.content
           .filter((s: any) => s.type === "output_text")
@@ -300,6 +325,7 @@ function consume(state: State, value: Event) {
   if (value.type === "task_started" && value.id) {
     state.questions = undefined;
     state.reply = undefined;
+    if (state.progress) state.progress = [];
     state.baseline = state.total;
     state.directTokens = false;
     state.monitoringThreadIds = [];
@@ -315,7 +341,15 @@ function consume(state: State, value: Event) {
     };
   }
   const turn = state.turnUsage;
+  if (
+    state.progress &&
+    value.userInput !== undefined &&
+    (!turn || !value.id || value.id === turn.id)
+  )
+    state.latestInput = value.userInput.slice(0, 1800);
   if (turn && (!value.id || value.id === turn.id)) {
+    if (value.progress && state.progress)
+      appendProgress(state.progress, value.progress);
     if (value.type === "turn_aborted" || value.userInput !== undefined)
       state.questions = undefined;
     if (value.inputItem)
@@ -376,7 +410,10 @@ export type { Event as TurnEvent };
 
 /** 复用增量日志读取，同时提供回合用量、用户输入时间和监听目标。 */
 export class TurnUsageReader {
-  constructor(private withReply = false) {}
+  constructor(
+    private withReply = false,
+    private withProgress = false,
+  ) {}
   private cache = new Map<
     string,
     {
@@ -389,7 +426,10 @@ export class TurnUsageReader {
   >();
 
   /** 增量读取回合用量和最近用户发消息时间，跳过未写完的记录。 */
-  async read(path: string): Promise<
+  async read(
+    path: string,
+    allowArchive = false,
+  ): Promise<
     Pick<
       Thread,
       | "pendingUserInput"
@@ -399,6 +439,8 @@ export class TurnUsageReader {
       | "lastUserMessageAt"
       | "turnUsage"
     > & {
+      progress?: ProgressEntry[];
+      latestInput?: string;
       monitoringThreadIds: string[];
     }
   > {
@@ -410,7 +452,19 @@ export class TurnUsageReader {
     };
     let file: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      const info = await stat(path);
+      let info;
+      try {
+        info = await stat(path);
+      } catch (error) {
+        if (
+          !allowArchive ||
+          !path.endsWith(".jsonl") ||
+          (error as NodeJS.ErrnoException).code !== "ENOENT"
+        )
+          throw error;
+        path += ".zst";
+        info = await stat(path);
+      }
       if (!info.isFile()) return missing;
       let cached = this.cache.get(path);
       if (cached)
@@ -418,6 +472,7 @@ export class TurnUsageReader {
           ...cached,
           state: {
             ...cached.state,
+            progress: cached.state.progress?.slice(),
             turnUsage: cached.state.turnUsage
               ? { ...cached.state.turnUsage }
               : null,
@@ -435,103 +490,138 @@ export class TurnUsageReader {
         info.size !== cached.size ||
         info.mtimeMs !== cached.mtime
       ) {
-        file = await open(path, "r");
-        const events: Event[] = [];
-        let offset = cached?.offset ?? 0;
-        let end = info.size;
-        if (cached) {
-          const buffer = Buffer.alloc(end - offset);
-          const { bytesRead } = await file.read(
-            buffer,
-            0,
-            buffer.length,
-            offset,
-          );
-          const complete = buffer.subarray(0, bytesRead).lastIndexOf(10) + 1;
-          for (const line of buffer
-            .subarray(0, complete)
-            .toString("utf8")
-            .split("\n")) {
-            const value = event(line, this.withReply);
-            if (value) events.push(value);
-          }
-          offset += complete;
+        if (allowArchive && path.endsWith(".zst")) {
+          const state: State = {
+            progress: this.withProgress ? [] : undefined,
+            collaborationMode: null,
+            lastUserMessageAt: null,
+            turnUsage: null,
+            total: 0,
+            baseline: null,
+            directTokens: false,
+            monitoringThreadIds: [],
+          };
+          await readArchive(path, (line) => {
+            const value = event(line, this.withReply, this.withProgress);
+            if (value) consume(state, value);
+          });
+          cached = {
+            size: info.size,
+            mtime: info.mtimeMs,
+            ino: info.ino,
+            offset: info.size,
+            state,
+          };
         } else {
-          // 同时找到最近用户输入和回合基线，避免自动续跑掩盖上次输入时间。
-          let suffix = Buffer.alloc(0);
-          let trailing = true;
-          let foundStart = false;
-          let foundBaseline = false;
-          let foundUserInput = false;
-          while (end > 0 && (!foundBaseline || !foundUserInput)) {
-            const start = Math.max(0, end - 65536);
-            const buffer = Buffer.alloc(end - start);
+          file = await open(path, "r");
+          const events: Event[] = [];
+          let offset = cached?.offset ?? 0;
+          let end = info.size;
+          if (cached) {
+            const buffer = Buffer.alloc(end - offset);
             const { bytesRead } = await file.read(
               buffer,
               0,
               buffer.length,
-              start,
+              offset,
             );
-            const chunk = Buffer.concat([
-              buffer.subarray(0, bytesRead),
-              suffix,
-            ]);
-            let last = chunk.length;
-            if (trailing) {
-              last = chunk.lastIndexOf(10);
-              if (last < 0) {
-                end = start;
-                continue;
-              }
-              offset = start + last + 1;
-              trailing = false;
+            const complete = buffer.subarray(0, bytesRead).lastIndexOf(10) + 1;
+            for (const line of buffer
+              .subarray(0, complete)
+              .toString("utf8")
+              .split("\n")) {
+              const value = event(line, this.withReply, this.withProgress);
+              if (value) events.push(value);
             }
-            const first = start === 0 ? 0 : chunk.indexOf(10) + 1;
-            if (first > 0 || start === 0) {
-              const lines = chunk
-                .subarray(first, Math.max(first, last))
-                .toString("utf8")
-                .split("\n");
-              for (let i = lines.length - 1; i >= 0; i--) {
-                const value = event(lines[i], this.withReply);
-                if (!value) continue;
-                events.push(value);
-                if (value.userInput !== undefined) foundUserInput = true;
-                if (value.type === "task_started" && value.id)
-                  foundStart = true;
-                else if (foundStart && value.total !== undefined)
-                  foundBaseline = true;
-                if (foundBaseline && foundUserInput) break;
+            offset += complete;
+          } else {
+            // 同时找到最近用户输入和回合基线，避免自动续跑掩盖上次输入时间。
+            let suffix = Buffer.alloc(0);
+            let trailing = true;
+            let foundStart = false;
+            let foundBaseline = false;
+            let foundUserInput = false;
+            while (end > 0 && (!foundBaseline || !foundUserInput)) {
+              const start = Math.max(0, end - 65536);
+              const buffer = Buffer.alloc(end - start);
+              const { bytesRead } = await file.read(
+                buffer,
+                0,
+                buffer.length,
+                start,
+              );
+              const chunk = Buffer.concat([
+                buffer.subarray(0, bytesRead),
+                suffix,
+              ]);
+              let last = chunk.length;
+              if (trailing) {
+                last = chunk.lastIndexOf(10);
+                if (last < 0) {
+                  end = start;
+                  continue;
+                }
+                offset = start + last + 1;
+                trailing = false;
               }
+              const first = start === 0 ? 0 : chunk.indexOf(10) + 1;
+              if (first > 0 || start === 0) {
+                const lines = chunk
+                  .subarray(first, Math.max(first, last))
+                  .toString("utf8")
+                  .split("\n");
+                for (let i = lines.length - 1; i >= 0; i--) {
+                  const value = event(
+                    lines[i],
+                    this.withReply,
+                    this.withProgress,
+                  );
+                  if (!value) continue;
+                  events.push(value);
+                  if (value.userInput !== undefined) foundUserInput = true;
+                  if (value.type === "task_started" && value.id)
+                    foundStart = true;
+                  else if (foundStart && value.total !== undefined)
+                    foundBaseline = true;
+                  if (foundBaseline && foundUserInput) break;
+                }
+              }
+              suffix = chunk.subarray(0, first > 0 ? first - 1 : chunk.length);
+              end = start;
             }
-            suffix = chunk.subarray(0, first > 0 ? first - 1 : chunk.length);
-            end = start;
+            events.reverse();
+            cached = {
+              size: 0,
+              mtime: 0,
+              ino: info.ino,
+              offset: 0,
+              state: {
+                progress: this.withProgress ? [] : undefined,
+                collaborationMode: null,
+                lastUserMessageAt: null,
+                turnUsage: null,
+                total: end === 0 ? 0 : null,
+                baseline: null,
+                directTokens: false,
+                monitoringThreadIds: [],
+              },
+            };
           }
-          events.reverse();
-          cached = {
-            size: 0,
-            mtime: 0,
-            ino: info.ino,
-            offset: 0,
-            state: {
-              collaborationMode: null,
-              lastUserMessageAt: null,
-              turnUsage: null,
-              total: end === 0 ? 0 : null,
-              baseline: null,
-              directTokens: false,
-              monitoringThreadIds: [],
-            },
-          };
+          for (const value of events) consume(cached.state, value);
+          cached = { ...cached, size: info.size, mtime: info.mtimeMs, offset };
         }
-        for (const value of events) consume(cached.state, value);
-        cached = { ...cached, size: info.size, mtime: info.mtimeMs, offset };
         this.cache.delete(path);
         this.cache.set(path, cached);
-        if (this.cache.size > 500)
+        if (this.cache.size > (this.withProgress ? 8 : 500))
           this.cache.delete(this.cache.keys().next().value!);
       }
       return {
+        ...(this.withProgress
+          ? {
+              progress: cached.state.progress?.slice(),
+              latestInput: cached.state.latestInput,
+            }
+          : {}),
         ...(this.withReply
           ? {
               latestReply: cached.state.reply ?? null,

@@ -3,12 +3,6 @@ import { flushSync } from "react-dom";
 import { registerView, retryViewUpdate, updateView } from "./upgrade";
 import { createRoot } from "react-dom/client";
 import {
-  CircleHelp,
-  Loader,
-  Mail,
-  CheckCheck,
-  CirclePause,
-  CircleAlert,
   GitFork,
   MessageSquarePlus,
   Columns3,
@@ -35,18 +29,24 @@ import {
   type Change,
   type Stage,
   type Conversation,
+  type SessionMark,
+  type SessionState,
+  displayState,
   stages,
   signals,
 } from "../model";
 import { Welcome, ImportHistory } from "./history";
 import { Usage } from "./usage";
 import { NewChat } from "./new-chat";
+import { useOrganize } from "./organize";
 import { TaskNotes } from "./task-notes";
 import { Editor, KindManager, Options, Modal } from "./forms";
 import { call, jump, openTicket, observeInbox } from "./client";
 import { ticketTitle, ticketLink, sourceOf, sourceLabels } from "../ticket";
-import { Peek, Preview } from "./preview";
-import { CopyChatId } from "./copy-chat-id";
+import { Peek } from "./preview";
+import { usePreview } from "./use-preview";
+import { SideList } from "./side-chats";
+import { SessionStatePicker } from "./session-state";
 import { statusColor, statusColorStyle } from "./status-color";
 import "./style.css";
 
@@ -66,7 +66,6 @@ type Resume = {
   project: string;
   kindFilter?: string;
   selected: string;
-  thread: string;
   fold: string[];
 };
 declare global {
@@ -82,7 +81,6 @@ function App() {
     [project, scope] = useState(initial?.project ?? ""),
     [kindFilter, setKindFilter] = useState(initial?.kindFilter ?? ""),
     [selected, select] = useState(initial?.selected ?? ""),
-    [thread, choose] = useState(initial?.thread ?? ""),
     [addingKind, addKind] = useState(""),
     [kindText, setKindText] = useState(""),
     [draft, edit] = useState<Task>(),
@@ -95,21 +93,36 @@ function App() {
     }>(),
     [modal, show] = useState(""),
     [error, warn] = useState(""),
-    [busy, lock] = useState(false),
+    [mutating, lock] = useState(false),
     [undo, setUndo] = useState<Task[]>([]),
     [fold, collapse] = useState<string[]>(initial?.fold ?? []),
     [over, highlight] = useState(""),
-    [peek, preview] = useState<{
-      c: Conversation;
-      anchor: DOMRect;
-      summary?: string;
+    [undoState, setUndoState] = useState<{
+      id: string;
+      scope: string;
+      revision: string | null;
+      previous: SessionState | null;
+      text: string;
     }>();
+  const preview = usePreview();
+  const { peek, dismissPreview } = preview;
+  useEffect(() => {
+    if (!undoState) return;
+    const timer = setTimeout(() => setUndoState(undefined), 10000);
+    return () => clearTimeout(timer);
+  }, [undoState]);
   const [chatDraft, newChat] = useState<{
     id: string;
     title: string;
     seed: string;
     source?: string;
   }>();
+  const organize = useOrganize(
+    data,
+    !!(mutating || draft || modal || aliasEdit || rename || chatDraft),
+    refresh,
+  );
+  const busy = mutating || organize.saving;
   const [imported, notifyImport] = useState("");
   const [updateError, setUpdateError] = useState("");
   const viewState = useRef<Resume | undefined>(undefined);
@@ -119,6 +132,7 @@ function App() {
   const targetUiRef = useRef(targetUi);
   targetUiRef.current = targetUi;
   locked.current = !!(
+    organize.locked ||
     chatDraft ||
     modal ||
     draft ||
@@ -127,6 +141,7 @@ function App() {
     busy ||
     over ||
     undo.length ||
+    undoState ||
     peek
   );
   if (data)
@@ -137,7 +152,6 @@ function App() {
       project,
       kindFilter,
       selected,
-      thread,
       fold,
     };
   useEffect(() => {
@@ -168,35 +182,7 @@ function App() {
     void updateView(targetUi, available).catch((e) => {
       if (mounted.current && targetUiRef.current === targetUi) setUpdateError(e.message);
     });
-  }, [targetUi, data, chatDraft, modal, draft, rename, aliasEdit, busy, over, undo, peek]);
-  const hoverTimer = useRef<number | undefined>(undefined);
-  const lastScroll = useRef(-Infinity);
-  function dismissPreview() {
-    window.clearTimeout(hoverTimer.current);
-    preview(undefined);
-  }
-  useEffect(() => {
-    function scrolling(event: Event) {
-      if (event.target instanceof Element && event.target.closest(".kind-menu"))
-        return;
-      document
-        .querySelectorAll<HTMLElement>(".task-actions:popover-open")
-        .forEach((menu) => menu.hidePopover());
-      lastScroll.current = performance.now();
-      dismissPreview();
-    }
-    window.addEventListener("scroll", scrolling, true);
-    window.addEventListener("wheel", scrolling, { passive: true });
-    window.addEventListener("blur", dismissPreview);
-    window.addEventListener("resize", dismissPreview);
-    return () => {
-      window.clearTimeout(hoverTimer.current);
-      window.removeEventListener("scroll", scrolling, true);
-      window.removeEventListener("wheel", scrolling);
-      window.removeEventListener("blur", dismissPreview);
-      window.removeEventListener("resize", dismissPreview);
-    };
-  }, []);
+  }, [targetUi, data, chatDraft, modal, draft, rename, aliasEdit, busy, over, undo, undoState, peek]);
   const sequence = useRef(0),
     writing = useRef(false),
     reading = useRef(false);
@@ -367,10 +353,8 @@ function App() {
   const task = visible.find(
     (t) => t.id === selected && (belongs(t) || !!modal),
   );
-  const chat = task?.links.some((l) => l.id === thread)
-    ? byId.get(thread)
-    : undefined;
-
+  const previewChat = peek && byId.get(peek.id);
+  const undoChat = undoState && byId.get(undoState.id);
   const counts = {
     board: active.length,
     inbox: pending.length,
@@ -378,11 +362,63 @@ function App() {
     planned: visible.filter((t) => t.stage === "planned").length,
     done: visible.filter((t) => t.stage === "done").length,
   };
-  function open(t: Task, id = "") {
-    select(selected === t.id && thread === id ? "" : t.id);
-    choose(id);
+  async function setSession(
+    c: Conversation,
+    state: SessionState | null,
+    name: string,
+    undoing = false,
+  ) {
+    if (!c.statusKey || writing.current) return;
+    writing.current = true;
+    lock(true);
+    warn("");
+    try {
+      const result = await call<{ mark: SessionMark | null }>("session", {
+        id: c.id,
+        scope: c.statusKey,
+        revision: c.mark?.revision ?? null,
+        state,
+      });
+      if (!result || !("mark" in result))
+        throw Error("状态未保存，请更新工作台");
+      setUndoState(
+        undoing
+          ? undefined
+          : {
+              id: c.id,
+              scope: c.statusKey,
+              revision: result.mark?.revision ?? null,
+              previous: c.mark?.state ?? null,
+              text: name + " · " + (state ?? "已恢复自动识别"),
+            },
+      );
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    } finally {
+      await refresh();
+      lock(false);
+      writing.current = false;
+    }
+  }
+  async function openChat(id: string, target = id) {
     dismissPreview();
     warn("");
+    const c = byId.get(id);
+    try {
+      await jump(target);
+      if (c?.mark?.state === "结束未读" && c.statusKey) {
+        await call("session", {
+          id,
+          scope: c.statusKey,
+          revision: c.mark.revision,
+          state: "结束已读",
+          opened: true,
+        });
+        await refresh();
+      }
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    }
   }
   function save(t: Task, accepted = false) {
     void mutate("save", { task: t, accepted }, () => {
@@ -454,26 +490,6 @@ function App() {
     if (t.stage === stage) return;
     save({ ...t, stage });
   }
-  function hover(
-    e: React.PointerEvent<HTMLButtonElement>,
-    c: Conversation,
-    summary?: string,
-  ) {
-    if (
-      e.pointerType !== "mouse" ||
-      e.buttons ||
-      window.innerWidth < 650 ||
-      window.innerHeight < 360 ||
-      performance.now() - lastScroll.current < 300
-    )
-      return;
-    const el = e.currentTarget;
-    window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => {
-      if (!el.isConnected || !el.matches(":hover")) return;
-      preview({ c, summary, anchor: el.getBoundingClientRect() });
-    }, 500);
-  }
   function commitAlias() {
     if (!aliasEdit || writing.current) return;
     const { task: original, id, initial, value } = aliasEdit;
@@ -499,7 +515,7 @@ function App() {
   function link(t: Task, l: Task["links"][number]) {
     const c = byId.get(l.id),
       ai = results[t.id]?.answer?.threads.find((x) => x.id === l.id);
-    const state = c?.state ?? "状态未知";
+    const state = c ? displayState(c) : "状态未知";
     const display = l.alias || ai?.title || c?.title || "未同步会话";
     const editing = aliasEdit?.task.id === t.id && aliasEdit.id === l.id;
     function editAlias() {
@@ -508,26 +524,29 @@ function App() {
       const initial = l.alias || ai?.title || c?.title || "";
       setAliasEdit({ task: t, id: l.id, initial, value: initial });
     }
-    const StateIcon =
-      (
-        {
-          执行中: Loader,
-          待用户输入: CircleHelp,
-          待操作确认: CircleHelp,
-          结束未读: Mail,
-          结束已读: CheckCheck,
-          已中断: CirclePause,
-          执行失败: CircleAlert,
-        } as Record<string, typeof Mail>
-      )[state] ?? CircleHelp;
+    function startFork() {
+      dismissPreview();
+      newChat({ id: t.id, title: t.title, source: l.id, seed: "" });
+    }
+    const moreId = "thread-more-" + t.id + "-" + l.id;
+    const summary = ai?.summary
+      ? (results[t.id]?.stale ? "上次进展 · " : "进展 · ") + ai.summary
+      : undefined;
+    function target(el: HTMLElement) {
+      return {
+        id: l.id,
+        row: el.closest<HTMLElement>(".thread")!,
+        name: display,
+        summary,
+      };
+    }
     return (
       <div
         key={l.id}
-        className={
-          "thread " + (selected === t.id && thread === l.id ? "selected" : "")
-        }
+        className={"thread " + (peek?.id === l.id ? "selected" : "")}
         data-session-state={state}
-        onPointerLeave={dismissPreview}
+        data-has-sides={!!c?.sides?.length}
+        onPointerLeave={preview.leave}
       >
         {editing && aliasEdit ? (
           <input
@@ -560,8 +579,23 @@ function App() {
         ) : (
           <>
             <button
-              className="flat"
-              onClick={() => open(t, l.id)}
+              type="button"
+              className="flat thread-pin"
+              disabled={!c}
+              aria-label={"固定预览 " + display}
+              title="固定预览"
+              aria-pressed={!!peek && peek.id === l.id && peek.pinned}
+              onClick={(e) => preview.pin(target(e.currentTarget))}
+              onPointerEnter={(e) =>
+                c && preview.hover(target(e.currentTarget), e)
+              }
+            >
+              <MessageSquare size={16} />
+            </button>
+            <button
+              className="flat thread-name-button"
+              aria-label={"打开原会话 " + display}
+              onClick={() => void openChat(l.id)}
               aria-keyshortcuts="F2"
               onKeyDown={(e) => {
                 if (e.key === "F2") {
@@ -569,23 +603,10 @@ function App() {
                   editAlias();
                 }
               }}
-              aria-expanded={selected === t.id && thread === l.id}
-              onPointerMove={(e) =>
-                c &&
-                !(selected === t.id && thread === l.id) &&
-                hover(
-                  e,
-                  c,
-                  ai?.summary
-                    ? (results[t.id]?.stale ? "上次进展 · " : "进展 · ") +
-                        ai.summary
-                    : undefined,
-                )
+              onPointerEnter={(e) =>
+                c && preview.hover(target(e.currentTarget), e)
               }
-              onPointerLeave={dismissPreview}
-              onPointerDown={dismissPreview}
             >
-              <MessageSquare size={16} />
               <span className="thread-copy">
                 <span className="thread-name">{display}</span>
                 {ai?.summary && (t.links.length > 1 || tab === "threads") && (
@@ -602,7 +623,6 @@ function App() {
               disabled={busy}
               aria-label={"改名 " + display}
               title="同步修改 Codex 原会话名称（F2）"
-              onPointerEnter={dismissPreview}
               onClick={editAlias}
             >
               改名
@@ -614,57 +634,75 @@ function App() {
             type="button"
             className="flat thread-fork"
             aria-label={"从此会话创建分支 " + display}
-            onPointerEnter={dismissPreview}
-            onClick={() => {
-              dismissPreview();
-              newChat({ id: t.id, title: t.title, source: l.id, seed: "" });
-            }}
+            onClick={startFork}
           >
             <GitFork size={14} />
             分支
           </button>
         )}
-        <button
-          className="flat thread-jump"
-          title="打开原会话"
-          aria-label={`${state}，打开原会话：${display}`}
-          onClick={() => jump(l.id).catch((e) => warn(e.message))}
-        >
-          <small className="thread-state status-tag" data-state={state}>
-            <StateIcon size={15} aria-hidden />
-            {state}
-          </small>
-        </button>
-      </div>
-    );
-  }
-  function details(t: Task) {
-    if (!task || t.id !== task.id || !chat) return null;
-    const summary = results[t.id]?.answer?.threads.find(
-      (v) => v.id === chat.id,
-    )?.summary;
-    return (
-      <div className="inline-detail">
-        <Preview
-          c={chat}
-          summary={
-            summary
-              ? (results[t.id]?.stale ? "上次进展 · " : "进展 · ") + summary
-              : undefined
-          }
+        {!editing && (
+          <>
+            <button
+              type="button"
+              className="flat thread-more"
+              aria-label={"会话操作 " + display}
+              disabled={busy}
+              popoverTarget={moreId}
+              onClick={(event) => {
+                dismissPreview();
+                const box = event.currentTarget.getBoundingClientRect();
+                const menu = document.getElementById(moreId)!;
+                menu.style.left = Math.max(8, box.right - 145) + "px";
+                menu.style.top =
+                  (box.bottom + 130 < innerHeight
+                    ? box.bottom + 4
+                    : Math.max(8, box.top - 130)) + "px";
+              }}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+            <div
+              className="task-actions thread-tools"
+              id={moreId}
+              popover="auto"
+              onClick={(e) => e.currentTarget.hidePopover()}
+            >
+              <button type="button" onClick={editAlias}>
+                改名
+              </button>
+              {t.stage !== "done" && (
+                <button type="button" onClick={startFork}>
+                  分支
+                </button>
+              )}
+              {c && (
+                <button
+                  type="button"
+                  onClick={(e) => preview.pin(target(e.currentTarget))}
+                >
+                  固定预览
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {!editing && c?.sides?.length ? (
+          <SideList
+            chat={c}
+            open={dismissPreview}
+            choose={(memberId, el) => preview.pin({ ...target(el), memberId })}
+          />
+        ) : null}
+        <SessionStatePicker
+          key={JSON.stringify([c?.statusKey, c?.mark?.revision])}
+          name={display}
+          busy={busy || editing}
+          chat={c}
+          dismiss={dismissPreview}
+          choose={(state) => {
+            if (c) void setSession(c, state, display);
+          }}
         />
-        <div className="row">
-          <button
-            className="flat accent"
-            onClick={() => jump(chat.id).catch((e) => warn(e.message))}
-          >
-            打开原会话 <ArrowUpRight size={15} />
-          </button>
-          <CopyChatId key={chat.id} id={chat.id} />
-          <button className="flat end" onClick={() => select("")}>
-            收起
-          </button>
-        </div>
       </div>
     );
   }
@@ -677,7 +715,6 @@ function App() {
       tasks.some((other) => other.id !== t.id && other.stage !== "done");
     function prompt(action: "accept" | "merge") {
       select(t.id);
-      choose("");
       show(action);
     }
     return (
@@ -957,7 +994,10 @@ function App() {
     return (
       <article
         key={t.id}
-        draggable={tab === "board" && !editing && aliasEdit?.task.id !== t.id}
+        draggable={
+          tab === "board" && organize.expanded !== t.id &&
+          !editing && aliasEdit?.task.id !== t.id
+        }
         onDragStart={(e) => {
           dismissPreview();
           e.dataTransfer.setData("text/plain", t.id);
@@ -1045,7 +1085,6 @@ function App() {
             {t.links.map((l) => link(t, l))}
           </div>
         )}
-        {!folded && details(t)}
         <div className="badges">
           {tab === "inbox" && reasons(t).map((s) => <small key={s}>{s}</small>)}
           {tab === "board" &&
@@ -1094,13 +1133,15 @@ function App() {
           onSummarize={
             t.stage !== "done" && t.links.length
               ? () => {
-                  select(t.id);
-                  choose("");
-                  show("ai");
+                  dismissPreview();
+                  organize.toggle(t.id);
                 }
               : undefined
           }
-          summarizing={result?.state === "整理中" || result?.state === "等待中"}
+          summarizing={
+            organize.pending(t.id) ||
+            result?.state === "整理中" || result?.state === "等待中"
+          }
           tools={
             <>
               {t.stage === "done" ? (
@@ -1129,12 +1170,13 @@ function App() {
             result?.stale || t.stage === "done" ? undefined : result?.answer
           }
           chats={byId}
-          jump={(id) => jump(id).catch((e) => warn(e.message))}
+          jump={(id) => void openChat(id)}
           busy={busy}
           save={(value, after) =>
             void mutate("save", { task: value }, after, true)
           }
         />
+        {organize.panel(t)}
         {t.stage === "planned" && (
           <button onClick={() => move(t, "active")}>开始推进</button>
         )}
@@ -1210,6 +1252,16 @@ function App() {
           {updateError || "更新校验失败，正在使用上一个可用版本。"}
         </p>
       )}
+      {undoState && undoChat && undoChat.statusKey === undoState.scope &&
+        (undoChat.mark?.revision ?? null) === undoState.revision && (
+        <div role="status" className="undo session-undo">
+          <span>{undoState.text}</span>
+          <button disabled={busy}
+            onClick={() => void setSession(undoChat, undoState.previous, "", true)}>
+            撤销
+          </button>
+        </div>
+      )}
       {previous && (
         <div className="undo" role="status">
           <span>已关闭「{previous.title}」</span>
@@ -1246,6 +1298,7 @@ function App() {
             className="flat"
             aria-pressed={tab === k}
             onClick={() => {
+              dismissPreview();
               view(k);
               select("");
               if (
@@ -1369,13 +1422,22 @@ function App() {
                           <button
                             key={o.id}
                             className="flat muted"
-                            onClick={() => open(o, c.id)}
+                            title="查看关联任务"
+                            onClick={() => {
+                              dismissPreview();
+                              search(o.title);
+                              view(
+                                o.stage === "done" || o.stage === "planned"
+                                  ? o.stage
+                                  : "board",
+                              );
+                              select(o.id);
+                            }}
                           >
                             {o.title}
                           </button>
                         ))}
                       </div>
-                      {task && thread === c.id && details(task)}
                     </article>
                   );
                 })
@@ -1415,7 +1477,15 @@ function App() {
           close={() => newChat(undefined)}
         />
       )}
-      {peek && <Peek {...peek} />}
+      {peek && previewChat && (
+        <Peek
+          key={JSON.stringify([peek.id, peek.memberId])}
+          {...peek}
+          {...preview}
+          c={previewChat}
+          jump={(target) => void openChat(peek.id, target)}
+        />
+      )}
       {draft && (
         <Editor
           initial={draft}
@@ -1469,14 +1539,13 @@ function App() {
           error={error}
         />
       )}
-      {task && ["merge", "accept", "ai"].includes(modal) && (
+      {organize.dialog}
+      {task && ["merge", "accept"].includes(modal) && (
         <Modal title={task.title} close={close}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (modal === "accept") save({ ...task, stage: "done" }, true);
-              else if (modal === "ai")
-                void mutate("summarize", { id: task.id });
               else {
                 const target = String(
                   new FormData(e.currentTarget).get("target"),
@@ -1515,7 +1584,7 @@ function App() {
                     ))}
                 </select>
               </>
-            ) : modal === "accept" ? (
+            ) : (
               <>
                 <p>{task.goal || "请核对本次交付结果。"}</p>
                 {task.todos
@@ -1529,7 +1598,7 @@ function App() {
                 {task.links.map((l) => (
                   <small key={l.id}>
                     {byId.get(l.id)?.title} ·{" "}
-                    {byId.get(l.id)?.state || "状态未知"}
+                    {byId.has(l.id) ? displayState(byId.get(l.id)!) : "状态未知"}
                   </small>
                 ))}
                 <label className="check">
@@ -1537,12 +1606,6 @@ function App() {
                   我已核对交付和关联会话，确认关闭任务
                 </label>
               </>
-            ) : (
-              <p>
-                使用 {settings.model || "CLI 默认模型"}（{settings.effort}
-                ）整理任务目标、备注、待办及处理记录、最近问答和已有摘要，消耗
-                Codex 额度。仅在所有关联会话本轮结束后可用。
-              </p>
             )}
             {error && <p role="alert">{error}</p>}
             <footer>
@@ -1555,9 +1618,7 @@ function App() {
               >
                 {modal === "merge"
                   ? "确认归并"
-                  : modal === "accept"
-                    ? "确认关闭"
-                    : "开始整理"}
+                  : "确认关闭"}
               </button>
             </footer>
           </form>

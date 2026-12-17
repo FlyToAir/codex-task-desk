@@ -126,6 +126,8 @@ const handle = serveStdio(
       desk_chat: "选择工作目录或打开任务会话草稿",
       desk_usage: "AI 整理用量",
       desk_snapshot: "读取工作台",
+      desk_preview: "读取关联会话本轮公开进展",
+      desk_session: "设置或清除本轮会话状态标记",
       desk_search: "查找可关联主会话",
       desk_close: "快速关闭任务",
       desk_save: "保存任务",
@@ -141,7 +143,7 @@ const handle = serveStdio(
           title: labels[name],
           inputSchema: inputs[name],
           _meta: meta,
-          ...(name === "desk_usage"
+          ...(name === "desk_usage" || name === "desk_preview"
             ? {
                 annotations: {
                   readOnlyHint: true,

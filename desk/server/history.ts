@@ -45,7 +45,7 @@ const publicRow = ({ id, title, project, at, ticket }: Item): Candidate => ({
   at,
   ticket,
 });
-function readIndex(home: string, from: number, ids?: string[]) {
+export function readIndex(home: string, from: number, ids?: string[]) {
   const db = new DatabaseSync(join(home, "state_5.sqlite"), { readOnly: true });
   try {
     const first = db

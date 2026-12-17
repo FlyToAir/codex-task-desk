@@ -29,6 +29,7 @@ type Summary = {
   filesDirectory?: string;
   images?: number;
   generatedAt?: string;
+  snapshotAt?: number;
 };
 const phaseLabels = {
   checking: "正在检查来源会话",
@@ -80,14 +81,18 @@ export function NewChat({
     request = useRef(crypto.randomUUID());
   const capture = useRef({ parent: "", updated: "" });
   const action = useRef(0);
+  const sourceMode = mode === "summary" ? "summary" : "full";
   const parent =
     chosen ||
     (sources.length === 1
       ? sources[0].id
       : dirs
-        ? latestSource(sources, dirs)
+        ? latestSource(sources, dirs, sourceMode)
         : "");
   const origin = sources.find((s) => s.id === parent);
+  const snapshotLabel = summary.snapshotAt
+    ? `仅含截至 ${new Date(summary.snapshotAt).toLocaleString("zh-CN", { hour12: false })} 已保存的记录。`
+    : "";
   const inherited = mode !== "blank",
     fork = mode === "full";
   const generating = activeSummary(summary);
@@ -123,7 +128,7 @@ export function NewChat({
   }, [generating]);
   const disabled = busy || generating || frozen || !!linked;
   const sourceProblem = dirs
-    ? forkHint(sources, parent, dirs)
+    ? forkHint(sources, parent, dirs, sourceMode)
     : "正在读取会话目录…";
   const problem =
     dirError ||
@@ -179,10 +184,11 @@ export function NewChat({
     } else if (
       capture.current.parent === parent &&
       capture.current.updated !== (origin?.updated ?? "") &&
+      !summary.snapshotAt &&
       summary.state === "ready"
     )
       expire(true);
-  }, [parent, origin?.updated, summary.state, frozen]);
+  }, [parent, origin?.updated, summary.state, summary.snapshotAt, frozen]);
   useEffect(() => {
     if (mode !== "summary" || !parent || !dirs) return;
     let active = true;
@@ -191,6 +197,7 @@ export function NewChat({
       .then((next) => {
         if (active && next.filesDirectory) setFilesDirectory(next.filesDirectory);
         if (active && revision === action.current && activeSummary(next)) {
+          setParent(parent);
           capture.current = { parent, updated: origin?.updated ?? "" };
           setSummary(next);
         }
@@ -244,6 +251,7 @@ export function NewChat({
     )
       return;
     sending.current = true;
+    setParent(parent);
     action.current++;
     lock(true);
     warn("");
@@ -373,7 +381,8 @@ export function NewChat({
   async function copy() {
     try {
       await navigator.clipboard.writeText(
-        `来源：codex://threads/${parent}\n\n${text}\n\n本次指令：\n${message || "请阅读交接摘要，等待下一步指令。"}`,
+        [`来源：codex://threads/${parent}`, snapshotLabel, text,
+          `本次指令：\n${message || "请阅读交接摘要，等待下一步指令。"}`].filter(Boolean).join("\n\n"),
       );
       copied("已复制摘要与本次指令；手动粘贴的新会话需自行关联任务。");
     } catch {
@@ -454,6 +463,14 @@ export function NewChat({
             {origin?.cwd && (
               <small className="chat-path">来源目录　{origin.cwd}</small>
             )}
+            {mode === "summary" && (snapshotLabel ? (
+              <small>
+                {snapshotLabel}
+                {summary.state === "ready" && "如需后续进展，请点「重新生成」。"}
+              </small>
+            ) : origin?.state === "执行中" && (
+              <small>仅汇总点击生成时已保存的记录，原会话会继续执行。</small>
+            ))}
             <div className="chat-modes workspace">
               <button
                 type="button"
@@ -672,7 +689,9 @@ export function NewChat({
           {fork
             ? "自动关联当前任务。消息在 Codex 中确认发送。"
             : mode === "summary"
-              ? "打开 Codex 草稿，由你确认发送。草稿带交接要点和本地文件路径，完整摘要可在这里查看和编辑。请保留 [Task Desk:…] 标记以自动关联任务。"
+              ? isolated
+                ? "打开 Codex 草稿，由你确认发送。草稿带交接要点和本地文件路径，完整摘要可在这里查看和编辑。请保留 [Task Desk:…] 标记以自动关联任务。"
+                : "先在来源目录创建独立会话，再填入摘要草稿。切换后可回到同一会话。请保留 [Task Desk:…] 标记，确认发送后自动关联任务。"
               : "打开 Codex 草稿，由你确认发送。请保留 [Task Desk:…] 标记以自动关联任务。"}
         </small>
         {error && <p role="alert">{error}</p>}

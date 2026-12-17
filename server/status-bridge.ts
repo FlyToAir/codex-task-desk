@@ -163,6 +163,13 @@ export class StatusBridge {
     return added;
   }
 
+  /** 只读已订阅会话的尾部，不改变看板的观察集合或续租时间。 */
+  observedTurn(id: string) {
+    const state =
+      this.connection.state === "connected" ? this.desktop?.get(id)?.state : undefined;
+    return state ? desktopTurns(state).at(-1) : undefined;
+  }
+
   /** 从原窗口快照恢复状态与提问，历史索引继续由本地读取提供。 */
   private rememberDesktop(id: string, value: DesktopConversation) {
     const state = value.state;
@@ -645,16 +652,22 @@ export class StatusBridge {
     selection: string | null = null,
     observedThreadIds?: string[],
   ): Promise<Snapshot> {
-    const added =
-      observedThreadIds === undefined
-        ? []
-        : this.observeDesktop(observedThreadIds);
+
     const cached = this.cache;
     const hit =
       cached && cached.selection === selection && Date.now() - cached.at < 1000;
     const local = hit
       ? cached.data
-      : await readLocalData(this.home, selection, this.primaryIds?.());
+      : await readLocalData(this.home, selection, this.primaryIds?.(), !!this.primaryIds);
+    const observed = new Set(observedThreadIds);
+    if (this.primaryIds && observed.size) {
+      for (const child of local.threads) {
+        if (child.attachedTo && observed.has(child.attachedTo))
+          observed.add(child.id);
+      }
+    }
+    const added =
+      observedThreadIds === undefined ? [] : this.observeDesktop([...observed]);
     if (!hit) this.cache = { at: Date.now(), selection, data: local };
     // SSH 索引在后台刷新，慢连接不阻塞本地快照和观察续租。
     const remote = this.primaryIds

@@ -51444,6 +51444,17 @@ var answer = external_exports.object({
     external_exports.object({ id: external_exports.string(), title: external_exports.string(), summary: external_exports.string() })
   )
 });
+var sessionStates = [
+  "\u7ED3\u675F\u5DF2\u8BFB",
+  "\u7ED3\u675F\u672A\u8BFB",
+  "\u5DF2\u7ED3\u675F",
+  "\u6267\u884C\u4E2D",
+  "\u5F85\u7528\u6237\u8F93\u5165",
+  "\u5F85\u64CD\u4F5C\u786E\u8BA4",
+  "\u5DF2\u4E2D\u65AD",
+  "\u6267\u884C\u5931\u8D25",
+  "\u72B6\u6001\u672A\u77E5"
+];
 var shortcutModifiers = {
   option: "\u2325\u2318",
   shift: "\u21E7\u2318",
@@ -51541,6 +51552,17 @@ var inputs = {
     taskId: id2.optional()
   }),
   desk_snapshot: external_exports.object({}),
+  desk_preview: external_exports.object({
+    id: id2,
+    since: external_exports.string().regex(/^[a-f0-9]{64}$/).optional()
+  }),
+  desk_session: external_exports.object({
+    id: id2,
+    scope: external_exports.string().min(1).max(512),
+    revision: id2.nullable(),
+    opened: external_exports.literal(true).optional(),
+    state: external_exports.enum(sessionStates).nullable()
+  }),
   desk_search: external_exports.object({ query: external_exports.string().max(200) }),
   desk_close: external_exports.object({ id: id2, version: external_exports.number().int().positive() }),
   desk_save: external_exports.object({ task: taskSchema, accepted: external_exports.boolean().optional() }),
@@ -51876,6 +51898,8 @@ var handle = serveStdio(
       desk_chat: "\u9009\u62E9\u5DE5\u4F5C\u76EE\u5F55\u6216\u6253\u5F00\u4EFB\u52A1\u4F1A\u8BDD\u8349\u7A3F",
       desk_usage: "AI \u6574\u7406\u7528\u91CF",
       desk_snapshot: "\u8BFB\u53D6\u5DE5\u4F5C\u53F0",
+      desk_preview: "\u8BFB\u53D6\u5173\u8054\u4F1A\u8BDD\u672C\u8F6E\u516C\u5F00\u8FDB\u5C55",
+      desk_session: "\u8BBE\u7F6E\u6216\u6E05\u9664\u672C\u8F6E\u4F1A\u8BDD\u72B6\u6001\u6807\u8BB0",
       desk_search: "\u67E5\u627E\u53EF\u5173\u8054\u4E3B\u4F1A\u8BDD",
       desk_close: "\u5FEB\u901F\u5173\u95ED\u4EFB\u52A1",
       desk_save: "\u4FDD\u5B58\u4EFB\u52A1",
@@ -51891,7 +51915,7 @@ var handle = serveStdio(
           title: labels[name],
           inputSchema: inputs[name],
           _meta: meta5,
-          ...name === "desk_usage" ? {
+          ...name === "desk_usage" || name === "desk_preview" ? {
             annotations: {
               readOnlyHint: true,
               destructiveHint: false,

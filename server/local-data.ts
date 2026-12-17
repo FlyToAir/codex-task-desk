@@ -227,6 +227,7 @@ export async function readLocalData(
   home: string,
   selection: string | null = null,
   mainThreadIds?: string[],
+  withSides = false,
 ): Promise<LocalData> {
   let unread: ReadState = { ids: null, reason: "未读信息不可用", options: [] };
   let readState: unknown;
@@ -263,7 +264,7 @@ export async function readLocalData(
       ? "rollout_path"
       : "NULL AS rollout_path";
     const fields = `id, title, ${name}, ${model}, ${effort}, ${rollout}, cwd, updated_at, source, ${kind}, ${role}`;
-    // 个人看板只观察主对话。旧版索引缺少侧边关系时关闭自动采集。
+    // 先限制到关联主会话，再按需读取其直接侧聊。旧版索引无法识别归属时停止采集。
     if (mainThreadIds && !columns.has("attached_thread_parent_id"))
       throw new Error("当前索引无法区分侧边会话");
     const scope = mainThreadIds ? deskScope : "";
@@ -289,7 +290,32 @@ export async function readLocalData(
       const row = findUnread.get(id);
       if (row && threadKind(row) === "user") rows.push(row);
     }
+    const sideCounts = new Map<string, number>();
+    if (withSides && mainThreadIds && rows.length) {
+      const created = columns.has("created_at_ms")
+        ? "created_at_ms"
+        : columns.has("created_at")
+          ? "created_at"
+          : "id";
+      const children = database
+        .prepare(
+          `SELECT ${fields}, attached_thread_parent_id AS attachedTo
+             FROM threads WHERE archived=0${deskUserScope}
+               AND attached_thread_parent_id IN (SELECT value FROM json_each(?))
+             ORDER BY attached_thread_parent_id, ${created}, id`,
+        )
+        .all(JSON.stringify(rows.map((row) => row.id)));
+      for (const child of children) {
+        const parent = String(child.attachedTo);
+        const sideNumber = (sideCounts.get(parent) ?? 0) + 1;
+        sideCounts.set(parent, sideNumber);
+        rows.push({ ...child, sideNumber });
+      }
+    }
     const threads: Thread[] = rows.map((row) => ({
+      ...(row.attachedTo
+        ? { attachedTo: row.attachedTo, sideNumber: row.sideNumber }
+        : {}),
       id: String(row.id),
       title: displayTitle(row.name, row.title),
       cwd: String(row.cwd || ""),
@@ -298,8 +324,7 @@ export async function readLocalData(
       lastUserMessageAt: null,
       kind: threadKind(row),
       unread: unread.ids ? unread.ids.has(row.id) : null,
-      model:
-        typeof row.model === "string" && row.model.trim() ? row.model : null,
+      model: typeof row.model === "string" && row.model.trim() ? row.model : null,
       reasoningEffort:
         typeof row.reasoning_effort === "string" && row.reasoning_effort.trim()
           ? row.reasoning_effort
@@ -338,7 +363,7 @@ export async function readLocalData(
           if (typeof path === "string" && path) {
             const { monitoringThreadIds, ...metadata } = await (
               mainThreadIds ? deskReader : turnUsageReader
-            ).read(path);
+            ).read(path, !!thread.attachedTo || sideCounts.has(thread.id));
             Object.assign(thread, metadata);
             if (thread.kind === "user")
               monitoring.set(thread.id, monitoringThreadIds);
@@ -423,8 +448,9 @@ export async function readLocalData(
   }
 }
 
-export const deskScope =
-  " AND attached_thread_parent_id IS NULL AND source='vscode' AND (thread_source IS NULL OR thread_source='user') AND agent_role IS NULL";
+export const deskUserScope =
+  " AND source='vscode' AND (thread_source IS NULL OR thread_source='user') AND agent_role IS NULL";
+export const deskScope = " AND attached_thread_parent_id IS NULL" + deskUserScope;
 
 export function searchPrimary(home: string, query: string) {
   const db = new DatabaseSync(join(home, "state_5.sqlite"), { readOnly: true });

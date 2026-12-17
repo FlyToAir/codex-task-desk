@@ -1,6 +1,10 @@
-import type { Conversation, Task } from "../model.js";
-import type { Thread } from "../../shared/types.js";
-import { conversationState } from "../server/status.js";
+import {
+  sourceIndex,
+  type Conversation,
+  type SessionMark,
+  type Task,
+} from "../model.js";
+import { conversationState, type SessionThread } from "../server/status.js";
 
 export type Item = {
   id: string;
@@ -9,6 +13,9 @@ export type Item = {
   state: Conversation["state"];
   turn: string;
   at: number;
+  revision?: string;
+  target?: string;
+  sideNumber?: number;
 };
 export const priority = [
   "执行失败",
@@ -20,8 +27,9 @@ export const priority = [
 ];
 export function collect(
   tasks: Task[],
-  threads: Thread[],
+  threads: SessionThread[],
   titles: Map<string, string>,
+  marks = new Map<string, SessionMark>(),
 ) {
   const seen = new Set<string>();
   const index = new Map(threads.map((t) => [t.id, t]));
@@ -30,17 +38,30 @@ export function collect(
     if (task.stage === "done") continue;
     for (const link of task.links) {
       const t = index.get(link.id);
-      if (!t || t.kind !== "user" || seen.has(t.id)) continue;
+      if (!t || t.attachedTo || t.kind !== "user" || seen.has(t.id)) continue;
       seen.add(t.id);
+      const mark = marks.get(t.id);
+      const group = [t, ...(t.sides ?? [])];
+      const states = group.map(conversationState);
+      const owner = mark ? 0 : sourceIndex(states);
+      const source = group[owner];
+      const label =
+        link.alias || titles.get(task.id + "/" + link.id) || t.title;
+      const key = source.turnUsage?.id || source.lastUserMessageAt || "";
       items.push({
         id: t.id,
-        name: link.alias || titles.get(task.id + "/" + link.id) || t.title,
+        name: owner ? label + " · 侧边 " + owner : label,
+        target: owner ? source.id : undefined,
+        sideNumber: owner || undefined,
         task: task.title,
-        state: conversationState(t),
-        turn: t.turnUsage?.id || t.lastUserMessageAt || "",
+        state: mark?.state ?? states[owner],
+        revision: mark?.revision,
+        turn: owner ? source.id + ":" + key : key,
         at:
           Date.parse(
-            t.turnUsage?.updatedAt || t.lastUserMessageAt || t.updatedAt,
+            source.turnUsage?.updatedAt ||
+              source.lastUserMessageAt ||
+              source.updatedAt,
           ) || 0,
       });
     }
@@ -62,13 +83,19 @@ export class Alerts {
     const current = new Map(items.map((t) => [t.id, t]));
     for (const [id, entry] of this.pending) {
       const item = current.get(id);
-      if (!item || eventKey(item) !== entry.key) this.pending.delete(id);
+      if (!item || item.revision || eventKey(item) !== entry.key)
+        this.pending.delete(id);
     }
     const ready: Item[] = [];
     for (const item of items) {
       const key = eventKey(item);
       const previous = this.previous.get(item.id);
-      if (!this.started) {
+      // User labels change grouping and badges without generating native alerts.
+      if (item.revision) continue;
+      if (
+        !this.started ||
+        (previous?.revision && previous.turn === item.turn)
+      ) {
         this.delivered.add(key);
         continue;
       }

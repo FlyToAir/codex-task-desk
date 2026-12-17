@@ -29,6 +29,9 @@ export type ThreadLink = { id: string; title: string };
 /** 工作目录当前的 Git 状态；无分支名表示 detached HEAD。 */
 export type GitMetadata = { branch: string | null; isWorktree: boolean };
 export type Thread = {
+  // Present only when loading a tracked primary conversation's direct side chats.
+  attachedTo?: string;
+  sideNumber?: number;
   id: string;
   hostId?: string;
   hostName?: string;

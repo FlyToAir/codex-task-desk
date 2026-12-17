@@ -49,3 +49,12 @@ test("无可自动选择的来源时解释原因，未知状态允许手动选�
   assert.match(forkHint(rows.slice(0, 1), "", dirs), /执行/);
   assert.match(forkHint([], "", dirs), /先关联/);
 });
+
+test("摘要续聊可默认选中执行中的来源，完整历史仍需等本轮结束", () => {
+  const list = [source("done", "结束已读", 1), source("running", "执行中", 2)];
+  assert.equal(latestSource(list, dirs, "summary"), "running");
+  assert.equal(forkHint(list, "running", dirs, "summary"), "");
+  assert.match(forkHint(list, "running", [], "summary"), /目录/);
+  assert.equal(latestSource(list, dirs, "full"), "done");
+  assert.match(forkHint(list, "running", dirs, "full"), /本轮结束/);
+});

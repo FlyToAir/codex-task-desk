@@ -50,7 +50,7 @@ test("安装分界、旧对话新发言、侧边会话、归并与重新启动",
       path,
       [
         { type: "task_started", turn_id },
-        { type: "user_message", message: "核对库存", turn_id },
+        { type: "user_message", message: "核对索引", turn_id },
         { type: "task_complete", last_agent_message: "差异两笔", turn_id },
       ]
         .map((payload) =>
@@ -63,10 +63,10 @@ test("安装分界、旧对话新发言、侧边会话、归并与重新启动",
         .join("\n") + "\n",
     );
     db.prepare(
-      "INSERT OR REPLACE INTO threads VALUES(?,?,NULL,'/fixture/ic',0,?,'user',NULL,?,?,?,?,?)",
+      "INSERT OR REPLACE INTO threads VALUES(?,?,NULL,'/fixture/demo',0,?,'user',NULL,?,?,?,?,?)",
     ).run(
       key,
-      "订单核对",
+      "文档核对",
       source,
       parent,
       created,
@@ -79,7 +79,7 @@ test("安装分界、旧对话新发言、侧边会话、归并与重新启动",
   await put(side, now, now, quiet);
   await put(randomUUID(), now, now, null, "exec");
   assert.equal(validPrimary(home, [side]), false);
-  assert.equal(searchPrimary(home, "订单").length, 1);
+  assert.equal(searchPrimary(home, "文档").length, 1);
   assert.deepEqual(await recentPrimary(home, now - 100), []);
   async function connect() {
     const client = new Client({ name: "desk-test", version: "1" });
@@ -139,9 +139,43 @@ test("安装分界、旧对话新发言、侧边会话、归并与重新启动",
   assert.equal(data.tasks.length, 2);
   assert.equal(data.chats.length, 2);
   assert.equal(data.chats[0].reply, "差异两笔");
-  assert.equal(data.chats[0].input, "核对库存");
+  assert.equal(data.chats[0].input, "核对索引");
   assert.equal(data.chats[0].state, "已结束");
   const latest = data.chats.find((c) => c.id === id)!;
+  const preview = await call("preview", { id });
+  assert.equal(preview.data.reply, "差异两笔");
+  assert.equal(preview.data.input, "核对索引");
+  assert.deepEqual(await call("preview", { id, since: preview.version }), { version: preview.version });
+  assert.ok((await client.callTool({ name: "desk_preview", arguments: { id: quiet } })).isError);
+  const markArgs = {
+    id,
+    scope: latest.statusKey,
+    state: "执行失败",
+    revision: null,
+  };
+  const saved = await call("session", markArgs);
+  const marked = ((await call("snapshot")) as DeskData).chats.find(
+    (c) => c.id === id,
+  )!;
+  assert.deepEqual(marked.mark, saved.mark);
+  assert.equal(marked.state, "已结束");
+  assert.equal(saved.mark.state, "执行失败");
+  assert.ok(
+    (
+      await client.callTool({
+        name: "desk_session",
+        arguments: { ...markArgs, state: "无效状态" },
+      })
+    ).isError,
+  );
+  const unreadMark = await call("session", {
+    ...markArgs, state: "结束未读", revision: saved.mark.revision,
+  });
+  const opened = {
+    ...markArgs, revision: unreadMark.mark.revision, opened: true, state: "结束已读",
+  };
+  assert.equal((await call("session", opened)).changed, true);
+  assert.equal((await call("session", opened)).changed, false);
   const turn_id = randomUUID();
   const log = join(home, id + ".jsonl");
   const append = async (payload: object) => {
@@ -161,6 +195,15 @@ test("安装分界、旧对话新发言、侧边会话、归并与重新启动",
   }
   await append({ type: "task_started" });
   assert.equal(await state(), "执行中");
+  const fresh = ((await call("snapshot")) as DeskData).chats.find(
+    (c) => c.id === id,
+  )!;
+  assert.equal(fresh.mark, undefined);
+  assert.notEqual(fresh.statusKey, latest.statusKey);
+  assert.ok(
+    (await client.callTool({ name: "desk_session", arguments: markArgs }))
+      .isError,
+  );
   await append({
     type: "item_completed",
     item: {
@@ -307,7 +350,7 @@ test("同一会话重复入队、缓存、模型参数和人工别名", async (t
     await rm(home, { recursive: true, force: true });
   });
   const id = randomUUID();
-  store.ingest([{ id, title: "核对", project: "ic", at: 100 }]);
+  store.ingest([{ id, title: "核对", project: "demo", at: 100 }]);
   const item = store.save({
     ...store.tasks()[0],
     auto: true,
@@ -315,10 +358,10 @@ test("同一会话重复入队、缓存、模型参数和人工别名", async (t
   });
   const c: Conversation = {
     id,
-    title: "库存",
+    title: "索引",
     input: "查差异",
     reply: "两笔",
-    project: "ic",
+    project: "demo",
     question: "",
     state: "已结束",
     unread: false,
@@ -397,8 +440,8 @@ test("批量整理按权重守恒，缓存和推理不重复计数，失败缺�
   const event = {
     at: 100,
     taskId: "t1",
-    title: "订单核对",
-    project: "ic",
+    title: "文档核对",
+    project: "demo",
     manual: false,
     participants: [
       { id: "a", name: "核对", weight: 1 },
@@ -469,7 +512,7 @@ test("按创建顺序倒序，改名、换类型、会话续聊和重启均不�
   const home = await mkdtemp(join(tmpdir(), "desk-order-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const store = new Store(home);
-  const first = { id: randomUUID(), title: "较早", project: "ic", at: 100 };
+  const first = { id: randomUUID(), title: "较早", project: "demo", at: 100 };
   const second = { ...first, id: randomUUID(), title: "较新", at: 200 };
   store.ingest([second, first]);
   const [newer, older] = store.tasks();
@@ -493,7 +536,7 @@ test("卡片新建类型与选用原子提交，旧任务的待办和备注跨�
   const home = await mkdtemp(join(tmpdir(), "desk-notes-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const store = new Store(home);
-  store.ingest([{ id: randomUUID(), title: "门店核对", project: "ic", at: 1 }]);
+  store.ingest([{ id: randomUUID(), title: "页面核对", project: "demo", at: 1 }]);
   const task = store.tasks()[0];
   const assign = { id: task.id, version: task.version };
   assert.throws(() =>
@@ -548,7 +591,7 @@ test("任务状态支持自定义、迁移和清除，且与看板列和类型�
     store.db.close();
     await rm(home, { recursive: true, force: true });
   });
-  store.ingest([{ id: randomUUID(), title: "库存核对", project: "ic", at: 1 }]);
+  store.ingest([{ id: randomUUID(), title: "索引核对", project: "demo", at: 1 }]);
   const initial = store.tasks()[0];
   assert.deepEqual(
     store.kinds("progress").items.map(({ name }) => name),
@@ -560,7 +603,7 @@ test("任务状态支持自定义、迁移和清除，且与看板列和类型�
     field: "progress",
     action: "add",
     version: 0,
-    name: "等商家回复",
+    name: "等作者回复",
     assign: { id: initial.id, version: finished.version },
   });
   const id = pool.items.at(-1)!.id;
@@ -572,9 +615,9 @@ test("任务状态支持自定义、迁移和清除，且与看板列和类型�
     action: "rename",
     version: 1,
     id,
-    name: "等待商家",
+    name: "等待作者",
   });
-  assert.equal(store.kinds("progress").items.at(-1)?.name, "等待商家");
+  assert.equal(store.kinds("progress").items.at(-1)?.name, "等待作者");
   assert.throws(() =>
     store.changeKind({ field: "progress", action: "remove", version: 2, id }),
   );
@@ -682,22 +725,22 @@ test("整理仅给建议，过滤重复、已完成和忽略项，核对原话�
     await rm(home, { recursive: true, force: true });
   });
   const id = randomUUID();
-  store.ingest([{ id, title: "门店", at: 1, project: "库存" }]);
-  const todo = { id: randomUUID(), text: "核对流水", done: false };
-  const other = { id: randomUUID(), text: "复查门店", done: false };
+  store.ingest([{ id, title: "页面", at: 1, project: "索引" }]);
+  const todo = { id: randomUUID(), text: "核对记录", done: false };
+  const other = { id: randomUUID(), text: "复查页面", done: false };
   const task = store.save({
     ...store.tasks()[0],
     auto: true,
-    note: "只核对测试店",
+    note: "只核对测试页",
     todos: [todo, other, { id: randomUUID(), text: "提交修复", done: true }],
-    ignoredSuggestions: ["通知商家"],
+    ignoredSuggestions: ["通知作者"],
   });
   const chat: Conversation = {
     id,
-    title: "库存",
+    title: "索引",
     input: "核对",
-    reply: "两笔流水已核对",
-    project: "库存",
+    reply: "两条记录已核对",
+    project: "索引",
     state: "结束已读",
     updated: "",
     unread: false,
@@ -713,8 +756,8 @@ test("整理仅给建议，过滤重复、已完成和忽略项，核对原话�
       async run(prompt) {
         runs++;
         assert.ok(
-          prompt.includes("只核对测试店") &&
-            prompt.includes("通知商家") &&
+          prompt.includes("只核对测试页") &&
+            prompt.includes("通知作者") &&
             prompt.includes("提交修复"),
         );
         return {
@@ -723,9 +766,9 @@ test("整理仅给建议，过滤重复、已完成和忽略项，核对原话�
           threads: [{ id, title: "核对", summary: "核对" }],
           suggestions: [
             ...[
-              "核对流水",
+              "核对记录",
               "提交修复",
-              "通知商家",
+              "通知作者",
               "补充测试",
               "补充测试。",
             ].map((text) => ({ text, threadId: id })),
@@ -749,7 +792,7 @@ test("整理仅给建议，过滤重复、已完成和忽略项，核对原话�
   assert.deepEqual(store.get(task.id)?.todos, task.todos);
   const edited = store.save({
     ...task,
-    ignoredSuggestions: ["通知商家", "补充测试"],
+    ignoredSuggestions: ["通知作者", "补充测试"],
     keptOpen: [{ todoId: todo.id, threadId: id, turn: "t1" }],
   });
   queue.enqueue(task.id);

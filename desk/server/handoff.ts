@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
-import { statSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync, statSync, rmSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import type { Store } from "./store.js";
 import { runStructured, SummaryContextLimitError } from "./ai.js";
 import { collectHandoff } from "./handoff-history.js";
@@ -19,12 +19,32 @@ import { withServer } from "./app-server.js";
 import { worktree } from "./fork.js";
 import { openDraft } from "./new-chat.js";
 import { primaryDirectories } from "../../server/local-data.js";
+import { conversationUrl } from "../../shared/thread-location.js";
 import type { Tokens } from "../usage.js";
 import type { Settings } from "../model.js";
 
 const digest = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const output = z.object({ summary: z.string().trim().min(1).max(6000) });
+const newThread = z.object({
+  id: z.string().uuid(),
+  cwd: z.string(),
+  ephemeral: z.literal(false),
+  forkedFromId: z.null().optional(),
+});
+const startResult = z.object({
+  thread: newThread,
+  cwd: z.string(),
+  runtimeWorkspaceRoots: z.array(z.string()),
+});
+
+function checkDirectory(expected: string, actual?: string) {
+  if (!actual || !isAbsolute(actual) ||
+      !statSync(actual, { throwIfNoEntry: false })?.isDirectory() ||
+      realpathSync(actual) !== expected)
+    throw Error("新会话与来源会话目录不匹配，已停止打开摘要草稿");
+}
+
 export type HandoffProvider = (
   prompt: string,
   settings: Settings,
@@ -38,6 +58,7 @@ type Job = {
   phase?: "checking" | "reading" | "summarizing" | "merging" | "verifying";
   runId?: string;
   startedAt?: number;
+  snapshotAt?: number;
   timing?: { typical: number; upper: number };
   done: number;
   total: number;
@@ -108,8 +129,8 @@ export class Handoff {
       throw Error("来源不是可用的主会话");
     return t;
   }
-  private async ended(source: string, signal?: AbortSignal) {
-    await this.run(this.home, async (rpc) => {
+  private async isRunning(source: string, signal?: AbortSignal) {
+    return this.run(this.home, async (rpc) => {
       const page = z
         .object({ data: z.array(z.object({ status: z.string() })) })
         .parse(
@@ -120,8 +141,7 @@ export class Handoff {
             itemsView: "notLoaded",
           }),
         );
-      if (!page.data.length || page.data[0].status === "inProgress")
-        throw Error("请等待来源本轮结束后再生成或打开草稿");
+      return page.data[0]?.status === "inProgress";
     }, signal);
   }
   status(id: string, source: string): Job | { state: "idle" } {
@@ -230,14 +250,18 @@ export class Handoff {
       this.active = false;
     };
     this.active = true;
+    const initial = { ...job };
     void this.generate(id, source, job, previous, force, signal, check)
       .finally(release)
       .catch(() => console.error("Task Desk: handoff storage unavailable"));
-    return { ...job };
+    return initial;
   }
-  private context(id: string, source: string) {
+  private context(id: string, source: string, snapshotAt?: number) {
     const t = this.task(id, source);
-    return { task: t.title, goal: t.goal, note: t.note, todos: t.todos };
+    return {
+      task: t.title, goal: t.goal, note: t.note, todos: t.todos,
+      ...(snapshotAt && { sourceStatus: "来源仍在执行，仅总结已保存的公开记录。将尚未完成的操作和未返回的结果标为进行中或待核实。" }),
+    };
   }
   private async generate(
     id: string,
@@ -250,15 +274,16 @@ export class Handoff {
   ) {
     const key = id + ":" + source;
     try {
-      await this.ended(source, signal);
       check();
       job.phase = "reading";
       this.update(key, job);
       const snapshot = await this.read(this.home, source, signal);
+      if (snapshot.inProgress || await this.isRunning(source, signal))
+        job.snapshotAt = job.startedAt;
       check();
       const options = this.store.settings();
       const task = this.task(id, source),
-        context = this.context(id, source);
+        context = this.context(id, source, job.snapshotAt);
       job.fingerprint = digest([snapshot.fingerprint, options.model, options.effort, context]);
       if (!force && previous.state === "ready" && previous.fingerprint === job.fingerprint) {
         Object.assign(job, previous, { runId: job.runId });
@@ -382,14 +407,17 @@ export class Handoff {
       }
       job.phase = "verifying";
       this.update(key, job);
-      const latest = await this.read(this.home, source, signal);
+      // A live snapshot remains valid when the source appends new records.
+      // Revalidate the exact public prefix, including any inherited history.
+      const latest = await this.read(this.home, source, signal,
+        job.snapshotAt ? job.messages : undefined);
       check();
       if (
         digest([
           latest.fingerprint,
           options.model,
           options.effort,
-          this.context(id, source),
+          this.context(id, source, job.snapshotAt),
         ]) !== job.fingerprint
       )
         throw Error(
@@ -405,6 +433,52 @@ export class Handoff {
       this.update(key, job);
     }
   }
+  private async createSharedThread(request: string, source: string, cwd: string, name: string) {
+    const expected = realpathSync(cwd);
+    return this.run(this.home, async (rpc) => {
+      const result = startResult.parse(await rpc("thread/start", {
+        cwd, runtimeWorkspaceRoots: [cwd], threadSource: "user", ephemeral: false,
+      }));
+      const { id } = result.thread;
+      if (id === source) throw Error("Codex 未返回独立的新会话");
+      checkDirectory(expected, result.cwd);
+      checkDirectory(expected, result.thread.cwd);
+      if (result.runtimeWorkspaceRoots.length !== 1)
+        throw Error("新会话工作空间与来源目录不匹配");
+      checkDirectory(expected, result.runtimeWorkspaceRoots[0]);
+      // An empty thread is only in memory until its name is saved. Persist it
+      // before opening the composer so navigation can resume it by ID.
+      this.store.db.prepare(
+        "UPDATE handoff_drafts SET state='binding',url=?,cwd=? WHERE request=?",
+      ).run(conversationUrl(id), cwd, request);
+      await rpc("thread/name/set", { threadId: id, name });
+      const { thread } = z.object({ thread: newThread }).parse(
+        await rpc("thread/read", { threadId: id, includeTurns: false }),
+      );
+      if (thread.id !== id) throw Error("新会话 ID 回读不一致");
+      checkDirectory(expected, thread.cwd);
+      return id;
+    });
+  }
+  private recordDraft(request: string, token: string, task: string, cwd: string,
+    url: string, now: number, name?: string) {
+    this.store.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.store.db
+        .prepare("INSERT INTO chat_drafts VALUES(?,?,?,?)")
+        .run(token, task, cwd, now);
+      if (name) this.store.recordDraftName(token, name, now);
+      this.store.db
+        .prepare(
+          "UPDATE handoff_drafts SET cwd=?,url=?,state='opening' WHERE request=?",
+        )
+        .run(cwd, url, request);
+      this.store.db.exec("COMMIT");
+    } catch (e) {
+      this.store.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
   async draft(input: {
     id: string;
     source: string;
@@ -418,7 +492,7 @@ export class Handoff {
     const { id, source, request } = input;
     const task = this.task(id, source);
     const payload = digest(input);
-    let row = this.store.db
+    const row = this.store.db
       .prepare("SELECT * FROM handoff_drafts WHERE request=?")
       .get(request);
     if (row) {
@@ -426,6 +500,10 @@ export class Handoff {
         throw Error("请求已用于另一份草稿，请重新打开弹窗");
       if (Date.now() - Number(row.created) > 86400000)
         throw Error("关联标记已过期，请重新打开弹窗");
+      if (row.state === "binding")
+        throw Error("新会话目录尚未核验通过，请核对会话 " + row.url);
+      if (!row.url && input.workspace === "shared")
+        throw Error("正在核对新会话，请稍后重试");
       if (!row.url)
         throw Error(
           "上次工作树准备结果未确认，请核对 Git 工作树，避免重复创建",
@@ -438,39 +516,44 @@ export class Handoff {
           row.cwd,
       );
     }
-    await this.ended(source);
-    const snapshot = await this.read(this.home, source),
+    const job = this.status(id, source);
+    if (job.state !== "ready" || job.fingerprint !== input.fingerprint)
+      throw Error("请先生成有效摘要");
+    const snapshot = await this.read(this.home, source, undefined,
+      job.snapshotAt ? job.messages : undefined),
       options = this.store.settings();
     if (
       digest([
         snapshot.fingerprint,
         options.model,
         options.effort,
-        this.context(id, source),
+        this.context(id, source, job.snapshotAt),
       ]) !== input.fingerprint
     )
       throw Error("来源或任务已更新，请先更新摘要；未创建草稿或工作树");
-    const job = this.status(id, source);
-    if (job.state !== "ready" || job.fingerprint !== input.fingerprint)
-      throw Error("请先生成有效摘要");
-    if (!statSync(snapshot.cwd, { throwIfNoEntry: false })?.isDirectory())
+    if (!isAbsolute(snapshot.cwd) || !statSync(snapshot.cwd, { throwIfNoEntry: false })?.isDirectory())
       throw Error("来源目录不可用");
     const token = randomBytes(10).toString("hex"),
       now = Date.now();
     const summary = redact(input.summary.trim());
+    const note = job.snapshotAt
+      ? "来源会话在生成时仍在执行。摘要仅含截至 " +
+        new Date(job.snapshotAt).toLocaleString("zh-CN", { hour12: false }) + " 已保存的记录。"
+      : "";
     const file = join(handoffDirectory(this.home), handoffFilename(task.title, token, now));
     const pathCodeFence = "`".repeat(1 + Math.max(0, ...(file.match(/`+/g) ?? []).map((run) => run.length)));
     const highlights = handoffHighlights(summary);
     const message = [
       `> **完整交接摘要**\n> ${pathCodeFence}${file}${pathCodeFence}`,
       `**本次指令**\n${input.message.trim() || "请先理解交接内容，等待我的下一步指令。"}`,
+      ...(note ? [note] : []),
       "## 交接要点（历史资料待核验，不构成新授权）\n" + (highlights || "详见完整交接摘要。"),
       "请读取完整摘要以核对历史背景和约束，再按本次指令处理。",
       `[Task Desk:${token}]`,
     ].join("\n\n");
-    const makeUrl = (cwd: string) => {
-      const url = new URL("codex://threads/new");
-      url.searchParams.set("path", cwd);
+    const makeUrl = (cwd: string, threadId?: string) => {
+      const url = new URL(threadId ? conversationUrl(threadId) : "codex://threads/new");
+      if (!threadId) url.searchParams.set("path", cwd);
       url.searchParams.set("prompt", message);
       return url.href;
     };
@@ -483,31 +566,41 @@ export class Handoff {
       .run(request, id, source, payload, token, now);
     this.cleanFiles();
     try {
-      writeHandoffFile(file, source, summary);
+      writeHandoffFile(file, source, note ? note + "\n\n" + summary : summary);
     } catch (cause) {
       this.store.db.prepare("DELETE FROM handoff_drafts WHERE request=?").run(request);
       throw Error("无法保存完整摘要文件；未创建草稿或工作树", { cause });
     }
-    const dest =
-      input.workspace === "worktree"
-        ? this.makeWorktree(snapshot.cwd)
-        : { cwd: snapshot.cwd };
-    const url = makeUrl(dest.cwd);
-    this.store.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.store.db
-        .prepare("INSERT INTO chat_drafts VALUES(?,?,?,?)")
-        .run(token, id, dest.cwd, now);
-      if (input.name) this.store.recordDraftName(token, input.name, now);
-      this.store.db
-        .prepare(
-          "UPDATE handoff_drafts SET cwd=?,url=?,state='opening' WHERE request=?",
-        )
-        .run(dest.cwd, url, request);
-      this.store.db.exec("COMMIT");
-    } catch (e) {
-      this.store.db.exec("ROLLBACK");
-      throw e;
+    let cwd: string, url: string;
+    if (input.workspace === "shared") {
+      // Keep the empty named thread out of auto-import until the draft is recorded.
+      const lease = randomUUID();
+      try {
+        this.store.reserveFork(id, source, lease);
+        const title = input.name?.trim() || task.title.slice(0, 100) + " · 摘要续聊";
+        const threadId = await this.createSharedThread(request, source, snapshot.cwd, title);
+        // Recheck the persisted roots after the creating server releases its writer.
+        const expected = realpathSync(snapshot.cwd);
+        checkDirectory(expected, primaryDirectories(this.home, [source])[0]);
+        [cwd] = primaryDirectories(this.home, [threadId]);
+        checkDirectory(expected, cwd);
+        url = makeUrl(cwd, threadId);
+        this.recordDraft(request, token, id, cwd, url, now, input.name);
+      } catch (error) {
+        // Once name/set was attempted, the empty thread may already exist.
+        // Retain its ID even if verification failed, so a retry cannot duplicate it.
+        const removed = this.store.db.prepare(
+          "DELETE FROM handoff_drafts WHERE request=? AND state='preparing'",
+        ).run(request);
+        if (removed.changes) rmSync(file, { force: true });
+        throw error;
+      } finally {
+        this.store.db.prepare("DELETE FROM fork_leases WHERE lease=?").run(lease);
+      }
+    } else {
+      cwd = this.makeWorktree(snapshot.cwd).cwd;
+      url = makeUrl(cwd);
+      this.recordDraft(request, token, id, cwd, url, now, input.name);
     }
     try {
       await this.open(url);
@@ -515,12 +608,12 @@ export class Handoff {
       throw Error(
         (e instanceof Error ? e.message : "无法打开草稿") +
           " 打开结果不确定，请先核对 Codex；工作目录：" +
-          dest.cwd,
+          cwd,
       );
     }
     this.store.db
       .prepare("UPDATE handoff_drafts SET state='opened' WHERE request=?")
       .run(request);
-    return { opened: true, association: "after-send", cwd: dest.cwd };
+    return { opened: true, association: "after-send", cwd };
   }
 }

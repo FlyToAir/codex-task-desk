@@ -25,3 +25,25 @@ export function conversationState(t: Thread): Conversation["state"] {
     return "执行中";
   return "状态未知";
 }
+
+export type SessionThread = Thread & { sides?: Thread[] };
+
+// Only a tracked main thread can own an entry in a snapshot or menu.
+export function groupThreads(threads: Thread[]): SessionThread[] {
+  const roots = new Map<string, SessionThread>();
+  for (const t of threads) {
+    if (t.kind === "user" && !t.attachedTo) roots.set(t.id, { ...t });
+  }
+  for (const child of threads) {
+    if (child.kind !== "user" || !child.attachedTo) continue;
+    const parent = roots.get(child.attachedTo);
+    if (parent) (parent.sides ??= []).push(child);
+  }
+  for (const parent of roots.values()) {
+    parent.sides?.sort(
+      (a, b) =>
+        (a.sideNumber ?? 0) - (b.sideNumber ?? 0) || a.id.localeCompare(b.id),
+    );
+  }
+  return [...roots.values()];
+}

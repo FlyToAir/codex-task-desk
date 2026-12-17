@@ -29,7 +29,7 @@ const defaultStatuses = [
 export class Store {
   readonly db: DatabaseSync;
   readonly usage: UsageLog;
-  constructor(home: string) {
+  constructor(home: string, private fingerprint?: (task: Task) => string) {
     const dir = join(home, "task-desk");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(dir, "desk.sqlite"));
@@ -38,6 +38,9 @@ export class Store {
  CREATE TABLE IF NOT EXISTS chat_drafts(token TEXT PRIMARY KEY,task TEXT NOT NULL,cwd TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS handoff_drafts(request TEXT PRIMARY KEY,task TEXT NOT NULL,source TEXT NOT NULL,payload TEXT NOT NULL,token TEXT NOT NULL,url TEXT,cwd TEXT,created INTEGER NOT NULL,state TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS chat_draft_names(token TEXT PRIMARY KEY,name TEXT NOT NULL,thread TEXT UNIQUE,expires INTEGER NOT NULL,retry INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS session_marks(
+   id TEXT PRIMARY KEY, scope TEXT NOT NULL, state TEXT NOT NULL, revision TEXT NOT NULL, native_unread INTEGER NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY, seen INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL, updated INTEGER NOT NULL);
@@ -153,15 +156,17 @@ export class Store {
       const mark = this.db.prepare(
         "INSERT INTO activity VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",
       );
+      // Only legacy and worktree /new links can lack a fixed target thread.
       const findDraft = this.db.prepare(`
-        SELECT task FROM chat_drafts AS draft
-        WHERE token=? AND created BETWEEN ? AND ? AND (
-          cwd=? OR EXISTS (
-            SELECT 1 FROM handoff_drafts AS handoff
-            WHERE handoff.token=draft.token AND handoff.task=draft.task
-              AND handoff.cwd=draft.cwd AND handoff.created=draft.created
-              AND handoff.state IN ('opening', 'opened')
-          )
+        SELECT draft.task FROM chat_drafts AS draft
+        LEFT JOIN handoff_drafts AS handoff
+          ON handoff.token=draft.token AND handoff.task=draft.task
+          AND handoff.cwd=draft.cwd AND handoff.created=draft.created
+        WHERE draft.token=? AND draft.created BETWEEN ? AND ? AND (
+          (draft.cwd=? AND (handoff.request IS NULL OR
+            instr(handoff.url, 'codex://threads/' || ? || '?')=1))
+          OR (handoff.state IN ('opening', 'opened')
+            AND instr(handoff.url, 'codex://threads/new?')=1)
         )`);
       for (const e of [...events].sort((a, b) => a.at - b.at)) {
         // The desktop can index an empty draft before its first message arrives.
@@ -176,8 +181,7 @@ export class Store {
           continue;
         if (!mark.run(e.id, e.at).changes) continue;
         if (e.token && e.cwd && e.created) {
-          // Codex can save a handoff in a different workspace than its deep link requested.
-          const draft = findDraft.get(e.token, e.created - 86400000, e.created, e.cwd);
+          const draft = findDraft.get(e.token, e.created - 86400000, e.created, e.cwd, e.id);
           const target = tasks.find((t) => t.id === draft?.task);
           if (
             target &&
@@ -515,7 +519,16 @@ export class Store {
           old.goal !== value.goal ||
           old.links.some((l) => !value.links.some((v) => v.id === l.id)))
       ) {
-        this.db.prepare("DELETE FROM summaries WHERE id=?").run(value.id);
+        // 采纳或编辑建议名称时保留刚生成的摘要，不因改名重复计费。
+        const hash = this.fingerprint?.(value);
+        const keep = hash && this.fingerprint && old.goal === value.goal &&
+          old.links.length === value.links.length &&
+          old.links.every((l, i) => l.id === value.links[i].id) &&
+          this.db.prepare(`UPDATE summaries SET fingerprint=?, attempted=?
+            WHERE id=? AND lease IS NULL AND fingerprint=? AND error IS NULL
+            AND json_extract(result, '$.proposal.request') IS NOT NULL`)
+            .run(hash, hash, value.id, this.fingerprint(old)).changes;
+        if (!keep) this.db.prepare("DELETE FROM summaries WHERE id=?").run(value.id);
       }
       this.db.exec("COMMIT");
       return next;

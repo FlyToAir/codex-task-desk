@@ -96,6 +96,7 @@ export type CachedAnswer = Omit<
   Answer,
   "threads" | "completions" | "suggestions"
 > & {
+  proposal?: import("./organize.js").Proposal;
   // 旧版本只有两段自由文本，升级后按候选项读取。
   remaining?: string;
   next?: string;
@@ -106,6 +107,19 @@ export type CachedAnswer = Omit<
   })[];
   threads: (Answer["threads"][number] & { sourceHash?: string })[];
 };
+export const sessionStates = [
+  "结束已读",
+  "结束未读",
+  "已结束",
+  "执行中",
+  "待用户输入",
+  "待操作确认",
+  "已中断",
+  "执行失败",
+  "状态未知",
+] as const;
+export type SessionState = (typeof sessionStates)[number];
+export type SessionMark = { state: SessionState; revision: string };
 export type Conversation = {
   lastActivity?: string;
   cwd?: string;
@@ -116,19 +130,46 @@ export type Conversation = {
   input: string;
   reply: string;
   question: string;
-  state:
-    | "待用户输入"
-    | "待操作确认"
-    | "执行中"
-    | "执行失败"
-    | "已中断"
-    | "结束已读"
-    | "结束未读"
-    | "已结束"
-    | "状态未知";
+  // state 始终是运行态，手动标记只参与展示与待处理分组。
+  state: SessionState;
+  // Side chats belong to the parent row. Never add them to Task.links.
+  sides?: Conversation[];
+  mark?: SessionMark;
+  statusKey?: string;
   unread: boolean | null;
   turn: string;
 };
+const statusPriority: SessionState[] = [
+  "待操作确认",
+  "待用户输入",
+  "执行失败",
+  "执行中",
+  "结束未读",
+  "已中断",
+  "结束已读",
+  "已结束",
+  "状态未知",
+];
+
+// Prefer the parent on ties, then side chats in stable creation order.
+export function sourceIndex(states: SessionState[]) {
+  return states.reduce(
+    (best, state, i) =>
+      statusPriority.indexOf(state) < statusPriority.indexOf(states[best])
+        ? i
+        : best,
+    0,
+  );
+}
+
+export function statusSource(c: Conversation) {
+  if (!c.sides?.length) return c;
+  const entries = [c, ...c.sides];
+  return entries[sourceIndex(entries.map((item) => item.state))];
+}
+export function displayState(c: Conversation) {
+  return c.mark?.state ?? statusSource(c).state;
+}
 export type Result = {
   answer?: CachedAnswer;
   state: "等待中" | "整理中" | "已整理" | "失败";
@@ -153,7 +194,10 @@ export function signals(
   chats: Map<string, Conversation>,
   today: string,
 ) {
-  const items = t.links.map((l) => chats.get(l.id));
+  const items = t.links.map((l) => {
+    const c = chats.get(l.id);
+    return c && (c.mark || c.sides?.length) ? { ...c, state: displayState(c) } : c;
+  });
   const reasons = new Set<string>();
   for (const c of items) {
     if (

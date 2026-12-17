@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { taskSchema, kindChange, settingsSchema } from "../model.js";
+import {
+  sessionStates,
+  taskSchema,
+  kindChange,
+  settingsSchema,
+} from "../model.js";
 import { historyInput } from "../history.js";
 const id = z.string().uuid();
 const chatName = z.string().trim().max(120).optional();
@@ -42,6 +47,17 @@ export const inputs = {
     taskId: id.optional(),
   }),
   desk_snapshot: z.object({}),
+  desk_preview: z.object({
+    id,
+    since: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  }),
+  desk_session: z.object({
+    id,
+    scope: z.string().min(1).max(512),
+    revision: id.nullable(),
+    opened: z.literal(true).optional(),
+    state: z.enum(sessionStates).nullable(),
+  }),
   desk_search: z.object({ query: z.string().max(200) }),
   desk_close: z.object({ id, version: z.number().int().positive() }),
   desk_save: z.object({ task: taskSchema, accepted: z.boolean().optional() }),
