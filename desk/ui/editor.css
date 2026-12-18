@@ -1,0 +1,173 @@
+dialog:has(> .task-editor) {
+  width: min(650px, 96vw);
+  height: min(760px, 95dvh);
+  max-height: 95dvh;
+  border-radius: 16px;
+  padding: 16px 22px 0;
+  overflow: hidden;
+}
+dialog[open]:has(> .task-editor) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+dialog:has(> .task-editor) > header {
+  margin: 0 0 5px;
+}
+dialog form.task-editor {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  min-height: 0;
+}
+.task-editor .editor-title {
+  font-size: 20px;
+  color: var(--heading);
+  font-weight: 600;
+  border-color: transparent;
+  padding: 4px 5px;
+  margin: 0 -5px 6px;
+  width: 100%;
+}
+.task-editor .editor-title:hover {
+  border-color: var(--line);
+}
+.task-editor nav {
+  margin: 0;
+  gap: 20px;
+}
+.task-editor nav button.flat[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.task-editor .editor-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: -6px;
+  padding: 16px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.editor-scroll > * {
+  flex: none;
+}
+.editor-scroll .pair {
+  align-items: end;
+  gap: 14px;
+}
+.editor-scroll label:not(.check) {
+  color: var(--sub);
+}
+.editor-scroll :is(input, select, textarea) {
+  color: var(--ink);
+  font-size: 14px;
+  background: var(--bg);
+  min-width: 0;
+}
+.editor-scroll textarea {
+  min-height: 60px;
+}
+.editor-scroll select,
+.editor-scroll input:not([type="checkbox"]) {
+  height: 37px;
+}
+.editor-scroll details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.editor-scroll summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.editor-scroll summary small {
+  display: inline-block;
+  vertical-align: bottom;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 55%;
+  float: right;
+}
+.editor-scroll details[open] > summary {
+  margin-bottom: 9px;
+}
+.editor-scroll progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.editor-box {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 11px;
+  overflow-wrap: anywhere;
+}
+.editor-box .row:has(input[type="checkbox"]) {
+  flex-wrap: nowrap;
+}
+.editor-scroll .row > input:not([type="checkbox"]) {
+  flex: 1;
+}
+.editor-box label.editor-date {
+  display: flex;
+  align-items: center;
+}
+.editor-box .editor-done {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.editor-bottom {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.editor-bottom footer {
+  flex-wrap: nowrap;
+}
+.editor-bottom footer small {
+  margin-right: auto;
+}
+.editor-bottom footer button {
+  flex: none;
+}
+.editor-bottom [role="alert"] {
+  max-height: 10dvh;
+  overflow: auto;
+  margin: 0 0 6px;
+}
+@media (max-width: 540px) {
+  dialog:has(> .task-editor) {
+    padding: 10px 12px 0;
+  }
+  .task-editor nav {
+    gap: 12px;
+  }
+  .task-editor nav svg {
+    display: none;
+  }
+  .task-editor .editor-title {
+    font-size: 17px;
+  }
+  .editor-scroll .pair {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .editor-scroll .kind-field .row {
+    gap: 4px;
+  }
+  .editor-scroll .kind-field button.flat {
+    font-size: 12px;
+  }
+  .editor-bottom footer small {
+    max-height: 44px;
+    overflow: auto;
+  }
+}
+@media (max-width: 355px) {
+  .editor-scroll .pair {
+    grid-template-columns: 1fr;
+  }
+  .task-editor nav {
+    gap: 7px;
+  }
+}

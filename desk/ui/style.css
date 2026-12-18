@@ -2061,3 +2061,59 @@ dialog label.shortcut-toggle {
 }
 .closed-month summary { cursor: pointer; }
 .closed-month small, .planned-tasks small { margin-left: 6px; }
+.group-switch, .group-switch span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.group-switch {
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.group-switch span {
+  padding: 0 6px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.group-switch button {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--sub);
+  padding: 4px 9px;
+  font-size: 13px;
+  min-height: 26px;
+}
+.group-switch button:hover { background: var(--paper); }
+.group-switch button[aria-pressed="true"], .group-stage {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.group-stage { padding: 1px 6px; border-radius: 5px; }
+.grouped-lanes .meta { cursor: default; }
+.grouped-lanes h2 { flex-wrap: wrap; overflow-wrap: anywhere; }
+@media (max-width: 1000px) and (min-width: 681px) {
+  .grouped-lanes { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 400px) {
+  .group-switch button { padding-inline: 6px; }
+}
+.grouped-lanes .meta > button.flat.quick-kind { margin-left: 2px; }
+.column-title[draggable="true"] { cursor: grab; user-select: none; }
+.column-title[draggable="true"]:active { cursor: grabbing; }
+.column-title .column-grip { opacity: .45; flex-shrink: 0; }
+.column-title:hover .column-grip, .column-title:focus-visible .column-grip { opacity: 1; }
+.lanes > section[data-dragging] { opacity: .5; }
+.lanes > section.column-target { background: var(--tint); outline: 2px dashed var(--accent); }
+.desk-updates {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.desk-updates label.check { display: flex; margin-top: 4px; }

@@ -1,6 +1,6 @@
 {
   "name": "codex-task-desk",
-  "version": "0.6.33",
+  "version": "0.6.37",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,8 @@
     "menu:install": "node desk/menu/build.mjs --install",
     "desk:install": "node desk/install.mjs",
     "desk:open": "node desk/install.mjs --open-only",
-    "desk:upgrade": "npm run desk:build && tsx desk/deploy.ts",
+    "desk:upgrade": "npm run desk:build && node desk/update-origin.mjs && tsx desk/deploy.ts",
+    "desk:package-update": "npm run desk:build && tsx desk/package-update.ts",
     "desk:rollback": "tsx desk/deploy.ts --rollback",
     "desk:build": "tsc -p desk && node desk/build.mjs",
     "desk:test": "tsx --test desk/*.test.ts",

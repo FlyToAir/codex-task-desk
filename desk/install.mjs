@@ -1,3 +1,4 @@
+import {rememberOrigin} from "./update-origin.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -40,6 +41,7 @@ if (!process.argv.includes("--open-only")) {
     installed.version !== version
   )
     throw Error("插件安装校验失败，请检查市场和启用状态");
+  rememberOrigin();
   console.log("Task Desk v" + version + " 已安装并启用");
 }
 if (!process.argv.includes("--no-open")) {

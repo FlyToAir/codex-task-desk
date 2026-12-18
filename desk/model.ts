@@ -276,6 +276,7 @@ export type Change = z.infer<typeof kindChange>;
 export type DeskData = Snapshot & {
   welcome?: boolean;
   ticketRules?: import("./ticket.js").TicketRules;
+  updates?: import("./updates").UpdateStatus;
   release?: { version: string; id: string; ui: string; failed: boolean };
   kinds: Kinds;
   progress: Kinds;

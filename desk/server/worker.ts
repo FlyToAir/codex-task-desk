@@ -26,11 +26,25 @@ import { handoffDirectory } from "./handoff-file.js";
 import { History, readIndex } from "./history.js";
 import { QuotaReader } from "./quota.js";
 import { week } from "../quota.js";
+import {fileURLToPath} from "node:url";
+import {Updates} from "./updates.js";
+import {running} from "./update-package.js";
+import {updateSource} from "./update-source.js";
+import {updatePrefix} from "../updates.js";
+
 const home: string = workerData.home;
 let chats = new Map<string, Conversation>();
 const store: Store = new Store(home, (t) =>
   capture(t, chats, store.settings()).hash,
 );
+let updater:Updates|undefined;
+function updateService(){
+ if(!updater){
+ const root=fileURLToPath(new URL("../../",import.meta.url)).replace(/\/$/,"");
+ updater=new Updates(store.db,updateSource(home),running(root,home),root,home);
+ }
+ return updater;
+}
 const history = new History(store, home);
 const handoff = new Handoff(store, home);
 const quota = new QuotaReader(home, store.db);
@@ -246,7 +260,11 @@ const handlers: Handlers = {
       return { ...report, quotaError: "无法读取本机会话统计，请检查 Codex 索引后刷新。" };
     }
   },
-  desk_snapshot: snapshot,
+  desk_snapshot: async ()=>{
+    const data=await snapshot();
+    try {data.updates=updateService().status()} catch { /* update failures must not stop the board */ }
+    return data;
+  },
   desk_preview: ({ id, since }) => {
     const parent = parents.get(id);
     if (!chats.has(parent ?? id)) throw Error("请先刷新关联会话");
@@ -287,6 +305,8 @@ const handlers: Handlers = {
   },
   desk_kind: (change) => store.changeKind(change),
   desk_settings: (s) => {
+    if(s.model.startsWith(updatePrefix) && s.effort==="low" && s.limit===1 && !s.shortcut)
+      return updateService().handle(s.model);
     if (
       s.model &&
       !models.some((m) => m.slug === s.model && m.levels.includes(s.effort))

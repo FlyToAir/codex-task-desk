@@ -16,10 +16,8 @@ import {
   ChevronDown,
   ChevronRight,
   GripVertical,
-  CalendarClock,
   Layers,
   Palette,
-  ClipboardCheck,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -48,8 +46,11 @@ import { usePreview } from "./use-preview";
 import { SideList } from "./side-chats";
 import { SessionStatePicker } from "./session-state";
 import { statusColor, statusColorStyle } from "./status-color";
+import { useUpdates } from "./updates";
 import { ClosedBoard } from "./closed";
 import { timeLabel } from "../closed";
+import type { Dimension } from "../grouping";
+import { GroupedBoard, GroupSwitch, readGrouping } from "./grouping";
 import "./style.css";
 
 const tabs = {
@@ -62,6 +63,7 @@ const dateKey = () => new Date().toLocaleDateString("sv-SE");
 type Resume = {
   data: DeskData;
   tab: Tab;
+  grouping?: Dimension;
   text: string;
   project: string;
   kindFilter?: string;
@@ -77,6 +79,7 @@ function App() {
   const initial = window.taskDeskResume;
   const [data, setData] = useState<DeskData | undefined>(initial?.data),
     [tab, view] = useState<Tab>(initial?.tab === "done" || initial?.tab === "quota" ? initial.tab : "board"),
+    [grouping, setGrouping] = useState<Dimension>(initial?.grouping ?? readGrouping),
     [text, search] = useState(initial?.text ?? ""),
     [project, scope] = useState(initial?.project ?? ""),
     [kindFilter, setKindFilter] = useState(initial?.kindFilter ?? ""),
@@ -132,7 +135,11 @@ function App() {
   const targetUi = data?.release?.ui;
   const targetUiRef = useRef(targetUi);
   targetUiRef.current = targetUi;
+  const updates = useUpdates(data?.updates, (value) => {
+    setData(prev => prev ? {...prev,updates:value} : prev);
+  }, refresh);
   locked.current = !!(
+    updates.open ||
     organize.locked ||
     chatDraft ||
     modal ||
@@ -149,6 +156,7 @@ function App() {
     viewState.current = {
       data,
       tab,
+      grouping,
       text,
       project,
       kindFilter,
@@ -183,7 +191,7 @@ function App() {
     void updateView(targetUi, available).catch((e) => {
       if (mounted.current && targetUiRef.current === targetUi) setUpdateError(e.message);
     });
-  }, [targetUi, data, chatDraft, modal, draft, rename, aliasEdit, busy, over, undo, undoState, peek]);
+  }, [updates.open, targetUi, data, chatDraft, modal, draft, rename, aliasEdit, busy, over, undo, undoState, peek]);
   const sequence = useRef(0),
     writing = useRef(false),
     reading = useRef(false);
@@ -980,7 +988,7 @@ function App() {
       <article
         key={t.id}
         draggable={
-          tab === "board" && organize.expanded !== t.id &&
+          tab === "board" && grouping === "stage" && organize.expanded !== t.id &&
           !editing && aliasEdit?.task.id !== t.id
         }
         onDragStart={(e) => {
@@ -1107,7 +1115,13 @@ function App() {
           meta={
             <>
               {" "}
-              <GripVertical size={14} />
+              {tab === "board" && grouping !== "stage" ? (
+                <span className="group-stage">{stages[t.stage]}</span>
+              ) : <GripVertical size={14} />}
+              {tab === "board" && grouping === "created" && !!t.createdAt &&
+                <time title={timeLabel(t.createdAt, t.createdEstimated)}>
+                  {new Date(t.createdAt).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}{t.createdEstimated && "（估算）"}
+                </time>}
               {picker(t, "kind")} {t.project && <span>·</span>}{" "}
               <span className="project-name" title={t.project}>
                 {t.project}
@@ -1204,6 +1218,7 @@ function App() {
           <small>
             {data.live ? "实时同步" : chats.length ? "本地记录" : "本地工作区"}
           </small>
+          {updates.badge}
         </div>
         <div className="row">
           <button onClick={() => show("usage")}>
@@ -1333,6 +1348,13 @@ function App() {
             </option>
           ))}
         </select>
+        {tab === "board" && (
+          <GroupSwitch grouping={grouping} onChange={(value) => {
+            setGrouping(value);
+            highlight("");
+            dismissPreview();
+          }} />
+        )}
         {tab === "done" ? (
           <small className="end">按关闭时间倒序 · {counts.done} 项</small>
         ) : <small className={"end " + (wip > settings.limit ? "warn" : "")}>
@@ -1352,38 +1374,16 @@ function App() {
         </section>
       ) : tab === "board" ? (
         <>
-          <div className="lanes">
-            {(["active", "review", "follow"] as const).map((s, i) => {
-              const items = active.filter((t) => t.stage === s);
-              const Icon = [Layers, ClipboardCheck, CalendarClock][i];
-              return (
-                <section
-                  key={s}
-                  className={over === s ? "over" : ""}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    highlight(s);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    highlight("");
-                    const t = active.find(
-                      (x) => x.id === e.dataTransfer.getData("text/plain"),
-                    );
-                    if (t) move(t, s);
-                  }}
-                >
-                  <h2>
-                    <Icon size={16} />
-                    {stages[s]} <small>{items.length}</small>
-                  </h2>
-                  {items.map(card)}
-                  {!items.length && <p className="hint">拖入任务</p>}
-                </section>
-              );
-            })}
-          </div>
-          {planned.length > 0 && <section className="planned-tasks">
+          <GroupedBoard
+            grouping={grouping}
+            active={active}
+            card={card}
+            options={grouping === "kind" ? kinds.items : progress.items}
+            over={over}
+            highlight={highlight}
+            move={move}
+          />
+          {grouping === "stage" && planned.length > 0 && <section className="planned-tasks">
             <h2>待开始 <small>{planned.length}</small></h2>
             <div className="list">{planned.map(card)}</div>
           </section>}
@@ -1432,6 +1432,7 @@ function App() {
       {draft && (
         <Editor
           initial={draft}
+          grouping={grouping}
           linksOnly={modal === "links"}
           data={data}
           changeKinds={changeKinds}
@@ -1473,6 +1474,7 @@ function App() {
       )}
       {modal === "options" && (
         <Options
+          updates={updates.settings}
           onHistory={() => show("history")}
           data={data}
           changeKinds={changeKinds}
@@ -1482,6 +1484,7 @@ function App() {
           error={error}
         />
       )}
+      {updates.dialog}
       {organize.dialog}
       {task && ["merge", "accept"].includes(modal) && (
         <Modal title={task.title} close={close}>
