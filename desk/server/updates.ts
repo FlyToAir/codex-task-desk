@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { activate, newer, signedManifest, version } from "./update-package.js";
-import { type Source } from "./update-source.js";
+import {
+  saveSelection,
+  selection,
+  packageSource,
+  updateSource,
+  type Source,
+} from "./update-source.js";
 import { type Release, hash } from "./release.js";
 import { type UpdateStatus, updatePrefix } from "../updates.js";
 
@@ -128,6 +134,8 @@ export class Updates {
       8000000,
     );
     const latest = this.read();
+    if (this.source.isCurrent?.() === false)
+      throw Error("更新来源已改变，请重新检查");
     if (!bytes || latest.raw !== s.raw || latest.error || latest.pending)
       throw Error("更新包不可用，请重新检查");
     activate(this.home, this.current, item, bytes, this.root);
@@ -160,6 +168,63 @@ export class Updates {
     }
     const s = this.read();
     if (s.pending === now) this.save({ ...s, ...next, pending: undefined });
+    return this.status();
+  }
+}
+
+// Keep concurrent checks scoped to the source they started with. Re-read the
+// saved preference on every request so another open board sees a switch too.
+export class UpdateManager {
+  private service?: Updates;
+  private identity = "";
+  constructor(
+    private db: DatabaseSync,
+    private current: Release,
+    private root: string,
+    private home: string,
+  ) {}
+  private resolve() {
+    const choice = selection(this.home);
+    const identity = JSON.stringify(choice);
+    if (identity !== this.identity) {
+      this.service = choice.source
+        ? new Updates(
+            this.db,
+            updateSource(this.home, choice),
+            this.current,
+            this.root,
+            this.home,
+          )
+        : undefined;
+      this.identity = identity;
+    }
+    return choice;
+  }
+  status(): UpdateStatus {
+    const choice = this.resolve();
+    const state = this.service?.status() ?? {
+      source: null,
+      version: this.current.version,
+      enabled: !this.db
+        .prepare("SELECT 1 FROM preferences WHERE key='update-disabled'")
+        .get(),
+    };
+    return {
+      ...state,
+      manual: choice.manual,
+      distribution: packageSource,
+      hasGitLab: !!choice.repo,
+    };
+  }
+  async handle(wire: string) {
+    const prefix = updatePrefix + "origin.";
+    if (wire.startsWith(prefix)) {
+      saveSelection(this.home, wire.slice(prefix.length));
+    } else {
+      this.resolve();
+      if (!this.service) throw Error("请先选择更新来源");
+      await this.service.handle(wire);
+    }
     return this.status();
   }
 }

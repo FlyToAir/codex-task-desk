@@ -3719,9 +3719,9 @@ var require_websocket_server = __commonJS({
 });
 
 // desk/server/worker.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+import { readFileSync as readFileSync5 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 
 // node_modules/zod/v4/classic/external.js
@@ -16945,9 +16945,9 @@ function codePointLengthVar(doc, ctx, accessor, inDoubt) {
   doc.write(`const ${v} = typeof ${accessor} === "string" && ${inDoubt} ? ${cpLen}(${accessor}) : ${accessor}.length;`);
   return v;
 }
-function numericOperand(value, label) {
+function numericOperand(value, label2) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new ZodCompileUnsupportedError(`${label} bound of type ${typeof value}`);
+    throw new ZodCompileUnsupportedError(`${label2} bound of type ${typeof value}`);
   }
   return `${value}`;
 }
@@ -25065,7 +25065,7 @@ function displayTitle(name, fallback) {
   );
   return [...value].length > 120 ? [...value].slice(0, 120).join("") + "\u2026" : value || "\u672A\u547D\u540D\u5BF9\u8BDD";
 }
-function parseUnread(state, selection = null, visibleThreadIds) {
+function parseUnread(state, selection2 = null, visibleThreadIds) {
   const missing = (reason) => ({
     ids: null,
     reason,
@@ -25087,30 +25087,30 @@ function parseUnread(state, selection = null, visibleThreadIds) {
       count: visibleThreadIds ? new Set(ids2.filter((id3) => visibleThreadIds.has(id3))).size : ids2.length
     }));
     const normal = local.find(([host]) => host === normalLocalHost);
-    const chosen = selection ? local.find(([host]) => JSON.stringify([account, host]) === selection) : normal ?? (Object.keys(hosts).length === 1 && local.length === 1 ? local[0] : void 0);
+    const chosen = selection2 ? local.find(([host]) => JSON.stringify([account, host]) === selection2) : normal ?? (Object.keys(hosts).length === 1 && local.length === 1 ? local[0] : void 0);
     if (!chosen)
       return {
         ids: null,
-        reason: selection ? "\u6240\u9009\u8BB0\u5F55\u5DF2\u5931\u6548\u6216\u8D26\u53F7\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" : "\u672C\u5730\u4E3B\u673A\u8BB0\u5F55\u4E0D\u552F\u4E00\uFF0C\u8BF7\u5728\u8FDE\u63A5\u8BBE\u7F6E\u4E2D\u660E\u786E\u9009\u62E9\uFF1B\u4E0D\u4F1A\u81EA\u52A8\u5408\u5E76",
+        reason: selection2 ? "\u6240\u9009\u8BB0\u5F55\u5DF2\u5931\u6548\u6216\u8D26\u53F7\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" : "\u672C\u5730\u4E3B\u673A\u8BB0\u5F55\u4E0D\u552F\u4E00\uFF0C\u8BF7\u5728\u8FDE\u63A5\u8BBE\u7F6E\u4E2D\u660E\u786E\u9009\u62E9\uFF1B\u4E0D\u4F1A\u81EA\u52A8\u5408\u5E76",
         options
       };
     return {
       ids: new Set(chosen[1]),
-      reason: selection ? "\u4F7F\u7528\u4F60\u660E\u786E\u9009\u62E9\u7684\u672C\u5730\u8BB0\u5F55\uFF1B\u5F53\u524D\u767B\u5F55\u8EAB\u4EFD\u672A\u7ECF\u72EC\u7ACB\u786E\u8BA4" : chosen[0] === normalLocalHost ? "\u590D\u7528\u666E\u901A\u542F\u52A8\u7684\u672A\u8BFB\u8BB0\u5F55\uFF1B\u5F53\u524D\u767B\u5F55\u8EAB\u4EFD\u672A\u7ECF\u72EC\u7ACB\u786E\u8BA4" : "\u672C\u673A\u552F\u4E00\u6301\u4E45\u5316\u8D26\u53F7\u4E0E\u4E3B\u673A\uFF1B\u5F53\u524D\u767B\u5F55\u8EAB\u4EFD\u672A\u7ECF\u72EC\u7ACB\u786E\u8BA4",
+      reason: selection2 ? "\u4F7F\u7528\u4F60\u660E\u786E\u9009\u62E9\u7684\u672C\u5730\u8BB0\u5F55\uFF1B\u5F53\u524D\u767B\u5F55\u8EAB\u4EFD\u672A\u7ECF\u72EC\u7ACB\u786E\u8BA4" : chosen[0] === normalLocalHost ? "\u590D\u7528\u666E\u901A\u542F\u52A8\u7684\u672A\u8BFB\u8BB0\u5F55\uFF1B\u5F53\u524D\u767B\u5F55\u8EAB\u4EFD\u672A\u7ECF\u72EC\u7ACB\u786E\u8BA4" : "\u672C\u673A\u552F\u4E00\u6301\u4E45\u5316\u8D26\u53F7\u4E0E\u4E3B\u673A\uFF1B\u5F53\u524D\u767B\u5F55\u8EAB\u4EFD\u672A\u7ECF\u72EC\u7ACB\u786E\u8BA4",
       options
     };
   } catch {
     return missing("\u672A\u8BFB\u4FE1\u606F\u4E0D\u53EF\u7528");
   }
 }
-async function readLocalData(home2, selection = null, mainThreadIds, withSides = false) {
+async function readLocalData(home2, selection2 = null, mainThreadIds, withSides = false) {
   let unread = { ids: null, reason: "\u672A\u8BFB\u4FE1\u606F\u4E0D\u53EF\u7528", options: [] };
   let readState;
   try {
     readState = JSON.parse(
       await readFile(join(home2, ".codex-global-state.json"), "utf8")
     );
-    unread = parseUnread(readState, selection, /* @__PURE__ */ new Set());
+    unread = parseUnread(readState, selection2, /* @__PURE__ */ new Set());
   } catch {
   }
   let database;
@@ -25191,7 +25191,7 @@ async function readLocalData(home2, selection = null, mainThreadIds, withSides =
     }));
     unread = parseUnread(
       readState,
-      selection,
+      selection2,
       new Set(
         threads.filter((thread) => thread.kind === "user").map((thread) => thread.id)
       )
@@ -26117,8 +26117,8 @@ function asyncRequest(threadId, state) {
         id: id3,
         question: question.title,
         isOther: true,
-        options: (question.options ?? []).map((label) => ({
-          label,
+        options: (question.options ?? []).map((label2) => ({
+          label: label2,
           description: ""
         }))
       });
@@ -26778,9 +26778,9 @@ var StatusBridge = class {
     }
   }
   /** 首次打开登记一次同步意图；连接尚未就绪时由连接完成后接续。 */
-  async open(selection = null, observedThreadIds) {
+  async open(selection2 = null, observedThreadIds) {
     this.initialSyncRequested = true;
-    const data = await this.snapshot(selection, observedThreadIds);
+    const data = await this.snapshot(selection2, observedThreadIds);
     if (this.desktop && observedThreadIds === void 0)
       this.observeDesktop(
         data.threads.filter((thread) => thread.kind === "user").slice(0, 15).map((thread) => thread.id)
@@ -26828,10 +26828,10 @@ var StatusBridge = class {
     }
   }
   /** 合并本地索引、远程缓存和桌面实时状态，生成当前看板快照。 */
-  async snapshot(selection = null, observedThreadIds) {
+  async snapshot(selection2 = null, observedThreadIds) {
     const cached2 = this.cache;
-    const hit2 = cached2 && cached2.selection === selection && Date.now() - cached2.at < 1e3;
-    const local = hit2 ? cached2.data : await readLocalData(this.home, selection, this.primaryIds?.(), !!this.primaryIds);
+    const hit2 = cached2 && cached2.selection === selection2 && Date.now() - cached2.at < 1e3;
+    const local = hit2 ? cached2.data : await readLocalData(this.home, selection2, this.primaryIds?.(), !!this.primaryIds);
     const observed = new Set(observedThreadIds);
     if (this.primaryIds && observed.size) {
       for (const child of local.threads) {
@@ -26840,7 +26840,7 @@ var StatusBridge = class {
       }
     }
     const added = observedThreadIds === void 0 ? [] : this.observeDesktop([...observed]);
-    if (!hit2) this.cache = { at: Date.now(), selection, data: local };
+    if (!hit2) this.cache = { at: Date.now(), selection: selection2, data: local };
     const remote = this.primaryIds ? { threads: [], hosts: [] } : this.remoteData.readCached();
     const threads = this.primaryIds ? /* @__PURE__ */ new Map() : new Map(this.ephemeral);
     for (const thread of local.threads) threads.set(thread.id, thread);
@@ -26904,7 +26904,7 @@ var StatusBridge = class {
           latestReply: this.primaryIds ? thread.latestReply : reply ? reply.slice(0, 2e3) + (reply.length > 2e3 ? "\u2026" : "") : null,
           model: typeof state.latestModel === "string" ? state.latestModel : thread.model,
           reasoningEffort: typeof state.latestReasoningEffort === "string" ? state.latestReasoningEffort : thread.reasoningEffort,
-          unread: selection === null && typeof state.hasUnreadTurn === "boolean" ? state.hasUnreadTurn : thread.unread,
+          unread: selection2 === null && typeof state.hasUnreadTurn === "boolean" ? state.hasUnreadTurn : thread.unread,
           waitingQuestion: thread.waitingQuestion ?? confirmation?.questions[0]?.question ?? null
         });
       }
@@ -26925,7 +26925,7 @@ var StatusBridge = class {
         unreadReason: local.unreadReason,
         metadataError: local.metadataError,
         unreadOptions: local.unreadOptions,
-        unreadSelection: selection
+        unreadSelection: selection2
       }
     };
   }
@@ -27542,10 +27542,14 @@ async function forkChat(store2, home2, input2, run2 = withServer) {
 }
 
 // desk/server/new-chat.ts
-import { execFile as execFile3 } from "node:child_process";
+import { execFile as execFile4 } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { statSync as statSync4 } from "node:fs";
-import { isAbsolute, normalize as normalize2 } from "node:path";
+
+// desk/server/workspaces.ts
+import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
+import { execFile as execFile3 } from "node:child_process";
+import { readFileSync as readFileSync2, statSync as statSync4 } from "node:fs";
+import { isAbsolute, join as join9, normalize as normalize2 } from "node:path";
 import { promisify as promisify3 } from "node:util";
 function available(path) {
   try {
@@ -27554,10 +27558,161 @@ function available(path) {
     return false;
   }
 }
+function paths(value) {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (p) => typeof p === "string" && p.trim() === p && available(p)
+      ).map((p) => normalize2(p).replace(/\/$/, "") || "/")
+    )
+  ];
+}
+function codexRoots(home2) {
+  let state;
+  try {
+    state = JSON.parse(
+      readFileSync2(join9(home2, ".codex-global-state.json"), "utf8")
+    ) ?? {};
+  } catch {
+    state = {};
+  }
+  function setting(key2) {
+    const keys = Object.keys(state).filter(
+      (k) => k.startsWith("electron-owner-value:" + key2 + ":")
+    );
+    return keys.length === 1 ? state[keys[0]] : state[key2];
+  }
+  const selected = setting("selected-project");
+  const legacyId = selected?.type === "local" ? selected.projectId : void 0;
+  const mapped = state["app-server-project-id-by-legacy-project-id-by-host"]?.["local:" + home2]?.[legacyId ?? ""] ?? legacyId;
+  const names = {};
+  const roots = /* @__PURE__ */ new Set();
+  let current;
+  function add2(path, name, active) {
+    const [dir] = paths([path]);
+    if (!dir) return;
+    roots.add(dir);
+    if (typeof name === "string" && name.trim()) names[dir] ??= name;
+    if (active) current ??= dir;
+  }
+  let db;
+  try {
+    db = new DatabaseSync3(join9(home2, "state_5.sqlite"), { readOnly: true });
+    const rows = db.prepare(
+      `SELECT p.id,p.name,r.path FROM projects p
+      JOIN project_roots r ON p.id=r.project_id ORDER BY p.position,r.position`
+    ).all();
+    for (const row2 of rows) add2(row2.path, row2.name, row2.id === mapped);
+  } catch {
+  } finally {
+    db?.close();
+  }
+  if (!roots.size) {
+    for (const [id3, project] of Object.entries(
+      state["local-projects"] ?? {}
+    )) {
+      for (const path of paths(project?.rootPaths))
+        add2(path, project?.name, id3 === legacyId);
+    }
+  }
+  if (!roots.size) {
+    for (const path of paths(setting("electron-saved-workspace-roots")))
+      roots.add(path);
+  }
+  if (!selected) current ??= paths(setting("active-workspace-roots"))[0];
+  return { current, saved: [...roots], names };
+}
+function addedRoots(store2) {
+  const row2 = store2.db.prepare("SELECT body FROM preferences WHERE key='blank_workspaces'").get();
+  try {
+    return row2 ? paths(JSON.parse(String(row2.body))) : [];
+  } catch {
+    return [];
+  }
+}
+function blankWorkspaces(store2, home2, dirs) {
+  const { current, saved, names } = codexRoots(home2);
+  const added = addedRoots(store2);
+  return {
+    dirs,
+    ...Object.keys(names).length ? { names } : {},
+    ...current ? { current } : {},
+    ...saved.length ? { saved } : {},
+    ...added.length ? { added } : {}
+  };
+}
+var folderScript = `try
+  set selectedFolder to choose folder with prompt "\u9009\u62E9\u7A7A\u767D\u4F1A\u8BDD\u7684\u5DE5\u4F5C\u76EE\u5F55"
+  return POSIX path of selectedFolder
+on error number -128
+  return ""
+end try`;
+async function chooseFolder() {
+  if (process.platform !== "darwin")
+    throw Error("\u7CFB\u7EDF\u6587\u4EF6\u5939\u9009\u62E9\u5668\u4EC5\u652F\u6301 macOS\u3002");
+  try {
+    const { stdout } = await promisify3(execFile3)(
+      "/usr/bin/osascript",
+      ["-e", folderScript],
+      { timeout: 5e4 }
+    );
+    return stdout.replace(/\n$/, "");
+  } catch {
+    throw Error("\u6587\u4EF6\u5939\u9009\u62E9\u5668\u672A\u80FD\u6253\u5F00\u6216\u5DF2\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+  }
+}
+async function addFolder(store2, pick2 = chooseFolder) {
+  const selected = await pick2();
+  if (!selected) return { selected: null };
+  const path = paths([selected])[0];
+  if (!path || path.length > 4096 || path.trim() !== path)
+    throw Error("\u6240\u9009\u6587\u4EF6\u5939\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+  const added = [path, ...addedRoots(store2).filter((p) => p !== path)];
+  store2.db.prepare(
+    "INSERT OR REPLACE INTO preferences(key,body) VALUES('blank_workspaces',?)"
+  ).run(JSON.stringify(added));
+  return { selected: path };
+}
+
+// desk/workspaces.ts
+var folderRequest = {
+  cwd: "task-desk://choose-folder",
+  message: "\u9009\u62E9\u6587\u4EF6\u5939"
+};
+function workspaceOptions({
+  dirs,
+  current,
+  saved = [],
+  added = []
+}) {
+  const seen = /* @__PURE__ */ new Set();
+  return [
+    { label: "\u4EFB\u52A1\u5173\u8054", paths: dirs },
+    { label: "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4", paths: current ? [current] : [] },
+    { label: "\u5DE5\u4F5C\u53F0\u6DFB\u52A0", paths: added },
+    { label: "Codex \u5DE5\u4F5C\u7A7A\u95F4", paths: saved }
+  ].flatMap(
+    ({ label: label2, paths: paths2 }) => paths2.flatMap((path) => {
+      if (seen.has(path)) return [];
+      seen.add(path);
+      return [
+        {
+          path,
+          label: path === current && dirs.includes(path) ? "\u4EFB\u52A1\u5173\u8054 \xB7 \u5F53\u524D" : label2
+        }
+      ];
+    })
+  );
+}
+
+// desk/server/new-chat.ts
+import { normalize as normalize3 } from "node:path";
+import { promisify as promisify4 } from "node:util";
 async function openDraft(url2) {
   if (process.platform !== "darwin") throw Error("\u5F53\u524D\u4EC5\u652F\u6301 macOS \u684C\u9762\u7AEF\u3002");
   try {
-    await promisify3(execFile3)("/usr/bin/open", [url2], { timeout: 1e4 });
+    await promisify4(execFile4)("/usr/bin/open", [url2], { timeout: 1e4 });
   } catch {
     throw Error("\u65E0\u6CD5\u6253\u5F00 Codex\uFF0C\u8BF7\u68C0\u67E5\u684C\u9762\u7AEF\u662F\u5426\u5DF2\u5B89\u88C5\u3002");
   }
@@ -27566,15 +27721,18 @@ async function newChat(store2, home2, id3, draft, open3 = openDraft) {
   const task = store2.get(id3);
   if (!task || task.stage === "done") throw Error("\u8BF7\u5148\u91CD\u65B0\u6253\u5F00\u4EFB\u52A1");
   if (task.links.length >= 100) throw Error("\u6B64\u4EFB\u52A1\u5DF2\u5173\u8054 100 \u6761\u4F1A\u8BDD");
-  const dirs = primaryDirectories(
+  if (draft?.cwd === folderRequest.cwd && draft.message === folderRequest.message)
+    return addFolder(store2);
+  const dirs = task.links.length ? primaryDirectories(
     home2,
     task.links.map((l) => l.id)
-  ).filter(available);
-  if (!draft) return { dirs };
-  const cwd = normalize2(draft.cwd.trim());
-  if (!available(cwd)) throw Error("\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u53EF\u7528\uFF0C\u8BF7\u586B\u5199\u5B58\u5728\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002");
-  if (dirs.length && !dirs.includes(cwd))
-    throw Error("\u5173\u8054\u4F1A\u8BDD\u7684\u76EE\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+  ).filter(available) : [];
+  const workspaces = blankWorkspaces(store2, home2, dirs);
+  if (!draft) return workspaces;
+  const cwd = normalize3(draft.cwd.trim());
+  if (!available(cwd)) throw Error("\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6587\u4EF6\u5939\u3002");
+  if (!workspaceOptions(workspaces).some((option) => option.path === cwd))
+    throw Error("\u5DE5\u4F5C\u7A7A\u95F4\u76EE\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
   const token = randomBytes(10).toString("hex");
   const url2 = new URL("codex://threads/new");
   url2.searchParams.set("path", cwd);
@@ -27595,8 +27753,8 @@ async function newChat(store2, home2, id3, draft, open3 = openDraft) {
 }
 
 // desk/server/task-times.ts
-import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
-import { join as join9 } from "node:path";
+import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+import { join as join10 } from "node:path";
 function installTaskTimes(db, home2) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS task_times(
@@ -27627,7 +27785,7 @@ function installTaskTimes(db, home2) {
     const rows = db.prepare(missing).all();
     const created = /* @__PURE__ */ new Map();
     try {
-      index2 = new DatabaseSync3(join9(home2, "state_5.sqlite"), {
+      index2 = new DatabaseSync4(join10(home2, "state_5.sqlite"), {
         readOnly: true
       });
       const find = index2.prepare(
@@ -27847,9 +28005,9 @@ var UsageLog = class {
 };
 
 // desk/server/store.ts
-import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 import { mkdirSync as mkdirSync2 } from "node:fs";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 import { randomUUID as randomUUID5 } from "node:crypto";
 var defaultStatuses = [
   "\u65B9\u6848\u4E2D",
@@ -27864,9 +28022,9 @@ var defaultStatuses = [
 var Store = class {
   constructor(home2, fingerprint) {
     this.fingerprint = fingerprint;
-    const dir = join10(home2, "task-desk");
+    const dir = join11(home2, "task-desk");
     mkdirSync2(dir, { recursive: true, mode: 448 });
-    this.db = new DatabaseSync4(join10(dir, "desk.sqlite"));
+    this.db = new DatabaseSync5(join11(dir, "desk.sqlite"));
     this.db.exec(`PRAGMA busy_timeout=4000;
  CREATE TABLE IF NOT EXISTS fork_leases(task TEXT NOT NULL,source TEXT NOT NULL,lease TEXT PRIMARY KEY,expires INTEGER NOT NULL,UNIQUE(task,source));
  CREATE TABLE IF NOT EXISTS chat_drafts(token TEXT PRIMARY KEY,task TEXT NOT NULL,cwd TEXT NOT NULL,created INTEGER NOT NULL);
@@ -28076,11 +28234,11 @@ var Store = class {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const kinds = this.kinds(field);
-      const label = field === "progress" ? "\u72B6\u6001" : "\u7C7B\u578B";
+      const label2 = field === "progress" ? "\u72B6\u6001" : "\u7C7B\u578B";
       if (field === "progress" && action === "default")
         throw Error("\u4EFB\u52A1\u72B6\u6001\u7531\u7528\u6237\u9009\u62E9");
       if (version3 !== kinds.version)
-        throw Error(`${label}\u5217\u8868\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C`);
+        throw Error(`${label2}\u5217\u8868\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C`);
       const current = kinds.items.find((k) => k.id === id3);
       if (action === "color") {
         if (field !== "progress" || !current || color === void 0)
@@ -28088,13 +28246,13 @@ var Store = class {
         if (color === null) delete current.color;
         else current.color = color.toLowerCase();
       } else if (action === "add" || action === "rename") {
-        if (!name) throw Error(`\u8BF7\u586B\u5199${label}\u540D\u79F0`);
+        if (!name) throw Error(`\u8BF7\u586B\u5199${label2}\u540D\u79F0`);
         if (kinds.items.some(
           (k) => k.id !== current?.id && k.name.normalize("NFKC").toLowerCase() === name.normalize("NFKC").toLowerCase()
         ))
-          throw Error(`${label}\u540D\u79F0\u5DF2\u5B58\u5728`);
+          throw Error(`${label2}\u540D\u79F0\u5DF2\u5B58\u5728`);
         if (action === "add") {
-          if (id3 !== void 0) throw Error(`\u65B0\u589E${label}\u65E0\u9700\u6307\u5B9A ID`);
+          if (id3 !== void 0) throw Error(`\u65B0\u589E${label2}\u65E0\u9700\u6307\u5B9A ID`);
           const kind = { id: randomUUID5(), name };
           kinds.items.push(kind);
           if (assign) {
@@ -28106,20 +28264,20 @@ var Store = class {
             this.db.prepare("UPDATE tasks SET body=? WHERE id=?").run(JSON.stringify(task), task.id);
           }
         } else {
-          if (!current) throw Error(`${label}\u4E0D\u5B58\u5728`);
+          if (!current) throw Error(`${label2}\u4E0D\u5B58\u5728`);
           current.name = name;
         }
       } else {
-        if (!current) throw Error(`${label}\u4E0D\u5B58\u5728`);
+        if (!current) throw Error(`${label2}\u4E0D\u5B58\u5728`);
         if (action === "default") kinds.automatic = current.id;
         else {
-          if (kinds.items.length === 1) throw Error(`\u81F3\u5C11\u4FDD\u7559\u4E00\u79CD\u4EFB\u52A1${label}`);
+          if (kinds.items.length === 1) throw Error(`\u81F3\u5C11\u4FDD\u7559\u4E00\u79CD\u4EFB\u52A1${label2}`);
           const replacement = kinds.items.find(
             (k) => k.id === target && k.id !== id3
           );
           const affected = this.tasks().filter((t) => t[field] === id3);
           if (!replacement && (affected.length || kinds.automatic === id3))
-            throw Error(`\u8BF7\u5148\u9009\u62E9\u66FF\u4EE3${label}`);
+            throw Error(`\u8BF7\u5148\u9009\u62E9\u66FF\u4EE3${label2}`);
           if (replacement) {
             if (kinds.automatic === id3) kinds.automatic = replacement.id;
             const update = this.db.prepare(
@@ -28291,13 +28449,13 @@ var Store = class {
 };
 
 // desk/server/ai.ts
-import { execFile as execFile4 } from "node:child_process";
+import { execFile as execFile5 } from "node:child_process";
 import { createHash as createHash4, randomUUID as randomUUID6 } from "node:crypto";
 import { mkdtemp, writeFile, readFile as readFile4, rm } from "node:fs/promises";
 import { existsSync as existsSync3 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 import { tmpdir } from "node:os";
-import { promisify as promisify4 } from "node:util";
+import { promisify as promisify5 } from "node:util";
 
 // desk/suggestions.ts
 function key(text2) {
@@ -28354,22 +28512,22 @@ function redact(text2) {
 // desk/organize.ts
 function identifySource(fields) {
   const found = /* @__PURE__ */ new Map();
-  for (const [label2, text2] of fields) {
+  for (const [label3, text2] of fields) {
     for (const m of text2.matchAll(
       /\b[A-Z][A-Z0-9_]*-\d+\b|需求(?:单(?:编号|号)?|编号|ID|号)?\s*[:：#]?\s*(\d{4,})(?![\w.-])/gi
     )) {
       const id4 = m[1] || m[0].toUpperCase();
-      if (!found.has(id4)) found.set(id4, label2);
+      if (!found.has(id4)) found.set(id4, label3);
     }
   }
   if (found.size !== 1)
     return {
       evidence: found.size ? "\u53D1\u73B0\u591A\u4E2A\u7F16\u53F7\uFF0C\u672A\u586B\u5199\u9700\u6C42\u6765\u6E90" : "\u672A\u627E\u5230\u660E\u786E\u7684\u9700\u6C42\u7F16\u53F7"
     };
-  const [[id3, label]] = found;
+  const [[id3, label2]] = found;
   return {
     source: { platform: id3.includes("-") ? "jira" : "requirement", id: id3 },
-    evidence: "\u6765\u81EA" + label
+    evidence: "\u6765\u81EA" + label2
   };
 }
 
@@ -28380,7 +28538,7 @@ var CodexExec = class {
     return runStructured(manual ? manualAnswer : answer, prompt, options, meter);
   }
 };
-var exec2 = promisify4(execFile4);
+var exec2 = promisify5(execFile5);
 var disabledTools = ["apps", "plugins", "shell_tool", "hooks"].flatMap(
   (feature) => ["--disable", feature]
 );
@@ -28427,10 +28585,10 @@ function handoffFailure(stdout, stderr) {
 async function runStructured(schema, prompt, options, meter, handoff3) {
   const signal = handoff3?.signal;
   signal?.throwIfAborted();
-  const dir = await mkdtemp(join11(tmpdir(), "task-desk-"));
+  const dir = await mkdtemp(join12(tmpdir(), "task-desk-"));
   try {
     await writeFile(
-      join11(dir, "schema.json"),
+      join12(dir, "schema.json"),
       JSON.stringify(external_exports.toJSONSchema(schema, { target: "draft-7" }))
     );
     const bin = [
@@ -28466,7 +28624,7 @@ async function runStructured(schema, prompt, options, meter, handoff3) {
         killTimer = setTimeout(() => child.kill("SIGKILL"), 2e3);
         killTimer.unref();
       };
-      const child = execFile4(
+      const child = execFile5(
         bin,
         args,
         { cwd: dir, timeout: 11e4, maxBuffer: 1024 * 1024 },
@@ -28487,7 +28645,7 @@ async function runStructured(schema, prompt, options, meter, handoff3) {
       child.stdin?.end(prompt);
     });
     return schema.parse(
-      JSON.parse(await readFile4(join11(dir, "answer.json"), "utf8"))
+      JSON.parse(await readFile4(join12(dir, "answer.json"), "utf8"))
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -28698,14 +28856,14 @@ var SummaryQueue = class {
 // desk/server/handoff.ts
 import { createHash as createHash6, randomUUID as randomUUID7, randomBytes as randomBytes2 } from "node:crypto";
 import { realpathSync as realpathSync4, statSync as statSync6, rmSync as rmSync2 } from "node:fs";
-import { isAbsolute as isAbsolute3, join as join13 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join14 } from "node:path";
 
 // desk/server/handoff-history.ts
 import { createHash as createHash5 } from "node:crypto";
 import { createReadStream as createReadStream2, realpathSync as realpathSync3, statSync as statSync5 } from "node:fs";
 import { createInterface as createInterface2 } from "node:readline";
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
-import { join as join12, resolve as resolve3, relative as relative2, isAbsolute as isAbsolute2 } from "node:path";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
+import { join as join13, resolve as resolve3, relative as relative2, isAbsolute as isAbsolute2 } from "node:path";
 import { pipeline as pipeline2, Transform as Transform2 } from "node:stream";
 import * as zlib2 from "node:zlib";
 var hash3 = (s) => createHash5("sha256").update(s).digest("hex");
@@ -28755,7 +28913,7 @@ function limitDecodedLog() {
 }
 async function collectHandoff(home2, source, signal, recordLimit = Infinity) {
   signal?.throwIfAborted();
-  const db = new DatabaseSync5(join12(home2, "state_5.sqlite"), { readOnly: true });
+  const db = new DatabaseSync6(join13(home2, "state_5.sqlite"), { readOnly: true });
   const records = [], serialized = [], seen = /* @__PURE__ */ new Set(), visiting = /* @__PURE__ */ new Set();
   let files = 0, images = 0, inProgress = false, cwd = "", chars = 0;
   async function visit2(id3, cutoff = Infinity) {
@@ -29257,7 +29415,7 @@ var Handoff = class {
       });
       const cacheKey = (input2) => digest2(["handoff-v2", input2, options.model, options.effort]);
       const readCache = this.store.db.prepare("SELECT body FROM handoff_cache WHERE key=?");
-      const call = async (input2, label, settings = options) => {
+      const call = async (input2, label2, settings = options) => {
         check2();
         const keyForInput = cacheKey(input2);
         const cached2 = !force && readCache.get(keyForInput);
@@ -29278,7 +29436,7 @@ var Handoff = class {
           participants: [
             {
               id: source,
-              name: "\u4EA4\u63A5\u6458\u8981 \xB7 " + label,
+              name: "\u4EA4\u63A5\u6458\u8981 \xB7 " + label2,
               weight: json2.length
             }
           ]
@@ -29476,7 +29634,7 @@ var Handoff = class {
     const token = randomBytes2(10).toString("hex"), now2 = Date.now();
     const summary = redact(input2.summary.trim());
     const note = job.snapshotAt ? "\u6765\u6E90\u4F1A\u8BDD\u5728\u751F\u6210\u65F6\u4ECD\u5728\u6267\u884C\u3002\u6458\u8981\u4EC5\u542B\u622A\u81F3 " + new Date(job.snapshotAt).toLocaleString("zh-CN", { hour12: false }) + " \u5DF2\u4FDD\u5B58\u7684\u8BB0\u5F55\u3002" : "";
-    const file2 = join13(handoffDirectory(this.home), handoffFilename(task.title, token, now2));
+    const file2 = join14(handoffDirectory(this.home), handoffFilename(task.title, token, now2));
     const pathCodeFence = "`".repeat(1 + Math.max(0, ...(file2.match(/`+/g) ?? []).map((run2) => run2.length)));
     const highlights = handoffHighlights(summary);
     const message = [
@@ -29548,8 +29706,8 @@ ${input2.message.trim() || "\u8BF7\u5148\u7406\u89E3\u4EA4\u63A5\u5185\u5BB9\uFF
 
 // desk/server/history.ts
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
-import { join as join14, basename as basename6 } from "node:path";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { join as join15, basename as basename6 } from "node:path";
 var modelOutput = external_exports.object({
   groups: external_exports.array(
     external_exports.object({
@@ -29570,7 +29728,7 @@ var publicRow = ({ id: id3, title, project, at, ticket }) => ({
   ticket
 });
 function readIndex(home2, from, ids2) {
-  const db = new DatabaseSync6(join14(home2, "state_5.sqlite"), { readOnly: true });
+  const db = new DatabaseSync7(join15(home2, "state_5.sqlite"), { readOnly: true });
   try {
     const first = db.prepare("PRAGMA table_info(threads)").all().some((r) => r.name === "first_user_message") ? "substr(first_user_message,1,280)" : "''";
     const sql = `SELECT id,name,title,cwd,created_at_ms,updated_at_ms,rollout_path,${ids2 ? first : "''"} AS first FROM threads WHERE archived=0${deskScope} AND (created_at_ms>=? OR updated_at_ms>=?) ${ids2 ? "AND id IN (" + ids2.map(() => "?").join(",") + ")" : ""} ORDER BY updated_at_ms DESC`;
@@ -29799,9 +29957,9 @@ var History = class {
 // desk/server/quota.ts
 import { createReadStream as createReadStream3 } from "node:fs";
 import { realpath, stat as stat2 } from "node:fs/promises";
-import { join as join15, relative as relative3, isAbsolute as isAbsolute4 } from "node:path";
+import { join as join16, relative as relative3, isAbsolute as isAbsolute4 } from "node:path";
 import { createInterface as createInterface3 } from "node:readline";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
 // desk/quota.ts
 function gapIndex(ms) {
@@ -29960,7 +30118,7 @@ var Ledger = class {
   };
 };
 function index(home2, ids2, tokens) {
-  const db = new DatabaseSync7(join15(home2, "state_5.sqlite"), { readOnly: true });
+  const db = new DatabaseSync8(join16(home2, "state_5.sqlite"), { readOnly: true });
   try {
     const rows = db.prepare(
       `SELECT id,attached_thread_parent_id AS parent,coalesce(nullif(name,''),title,'') AS title,rollout_path AS path,
@@ -30020,7 +30178,7 @@ var QuotaReader = class {
     }
     this.base ??= Promise.all(
       ["sessions", "archived_sessions"].map(
-        (d) => realpath(join15(this.home, d)).catch(() => "")
+        (d) => realpath(join16(this.home, d)).catch(() => "")
       )
     );
     if (!/\.jsonl(\.zst)?$/.test(path) || !(await this.base).some((root) => {
@@ -30134,13 +30292,13 @@ import { verify } from "node:crypto";
 import {
   existsSync as existsSync4,
   mkdirSync as mkdirSync4,
-  readFileSync as readFileSync2,
+  readFileSync as readFileSync3,
   renameSync,
   rmSync as rmSync3,
   writeFileSync as writeFileSync2,
   mkdtempSync
 } from "node:fs";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 // desk/server/update-key.ts
@@ -30174,15 +30332,15 @@ function signedManifest(raw, source, key2 = updateKey) {
 }
 function running(root, home2) {
   const id3 = root.split("/").at(-1);
-  if (join16(home2, updateDirectory, id3) === root) {
+  if (join17(home2, updateDirectory, id3) === root) {
     const { host } = JSON.parse(
-      readFileSync2(join16(root, "release.json"), "utf8")
+      readFileSync3(join17(root, "release.json"), "utf8")
     );
-    return readRelease(join16(home2, updateDirectory), id3, host);
+    return readRelease(join17(home2, updateDirectory), id3, host);
   }
   return describe4(
     root,
-    JSON.parse(readFileSync2(join16(root, ".codex-plugin/plugin.json"), "utf8")).version,
+    JSON.parse(readFileSync3(join17(root, ".codex-plugin/plugin.json"), "utf8")).version,
     launcherId(root)
   );
 }
@@ -30210,29 +30368,29 @@ function activate(home2, current, manifest, bytes, root) {
   } catch {
     throw Error("\u66F4\u65B0\u5305\u8BED\u6CD5\u68C0\u67E5\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u539F\u7248\u672C");
   }
-  const dir = join16(home2, updateDirectory), ptr = join16(dir, current.host + ".current"), lock = ptr + ".lock";
+  const dir = join17(home2, updateDirectory), ptr = join17(dir, current.host + ".current"), lock = ptr + ".lock";
   mkdirSync4(dir, { recursive: true, mode: 448 });
   mkdirSync4(lock);
   try {
     let stage2 = function(html, worker, v) {
-      const tmp = mkdtempSync(join16(lock, "stage-"));
+      const tmp = mkdtempSync(join17(lock, "stage-"));
       for (const sub of ["ui", "server"])
-        mkdirSync4(join16(tmp, "runtime", sub), { recursive: true });
-      writeFileSync2(join16(tmp, "runtime/ui/index.html"), html);
-      writeFileSync2(join16(tmp, "runtime/server/worker.mjs"), worker);
+        mkdirSync4(join17(tmp, "runtime", sub), { recursive: true });
+      writeFileSync2(join17(tmp, "runtime/ui/index.html"), html);
+      writeFileSync2(join17(tmp, "runtime/server/worker.mjs"), worker);
       const release = describe4(tmp, v, current.host);
-      writeFileSync2(join16(tmp, "release.json"), JSON.stringify(release));
-      const dest = join16(dir, release.id);
+      writeFileSync2(join17(tmp, "release.json"), JSON.stringify(release));
+      const dest = join17(dir, release.id);
       if (!existsSync4(dest)) renameSync(tmp, dest);
       return readRelease(dir, release.id, current.host);
     };
     var stage = stage2;
-    if ((existsSync4(ptr) ? readFileSync2(ptr, "utf8").trim() : current.id) !== current.id)
+    if ((existsSync4(ptr) ? readFileSync3(ptr, "utf8").trim() : current.id) !== current.id)
       throw Error("\u5DE5\u4F5C\u53F0\u8FD0\u884C\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
-    if (!existsSync4(join16(dir, current.id))) {
+    if (!existsSync4(join17(dir, current.id))) {
       const base = stage2(
-        readFileSync2(join16(root, "runtime/ui/index.html"), "utf8"),
-        readFileSync2(join16(root, "runtime/server/worker.mjs"), "utf8"),
+        readFileSync3(join17(root, "runtime/ui/index.html"), "utf8"),
+        readFileSync3(join17(root, "runtime/server/worker.mjs"), "utf8"),
         current.version
       );
       if (base.id !== current.id) throw Error("\u65E0\u6CD5\u5907\u4EFD\u5F53\u524D\u7248\u672C");
@@ -30243,7 +30401,7 @@ function activate(home2, current, manifest, bytes, root) {
       [".previous", current.id],
       ["", next.id]
     ]) {
-      const file2 = join16(lock, "pointer");
+      const file2 = join17(lock, "pointer");
       writeFileSync2(file2, id3);
       renameSync(file2, ptr + suffix);
     }
@@ -30251,6 +30409,165 @@ function activate(home2, current, manifest, bytes, root) {
   } finally {
     rmSync3(lock, { recursive: true, force: true });
   }
+}
+
+// desk/server/update-source.ts
+import { execFile as execFile6 } from "node:child_process";
+import { randomUUID as randomUUID9 } from "node:crypto";
+
+// desk/server/distribution.ts
+var distribution = "task-desk-distribution:GitHub";
+var distributionRepo = "";
+
+// desk/server/update-source.ts
+import {
+  readFileSync as readFileSync4,
+  writeFileSync as writeFileSync3,
+  renameSync as renameSync2,
+  mkdirSync as mkdirSync5,
+  rmSync as rmSync4
+} from "node:fs";
+import { join as join18 } from "node:path";
+import { promisify as promisify6 } from "node:util";
+var run = promisify6(execFile6);
+var github = "https://raw.githubusercontent.com/FlyToAir/codex-task-desk/main/";
+var label = /^task-desk-distribution:(GitHub|GitLab)$/.exec(
+  distribution
+)?.[1];
+var packageSource = label === "GitHub" || label === "GitLab" ? label : void 0;
+var repoPattern = /^git@[a-zA-Z0-9][a-zA-Z0-9.-]*:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*\/codex-task-desk\.git$/;
+function validRepo(v) {
+  return typeof v === "string" && repoPattern.test(v);
+}
+function resolveSelection(saved, channel, bundledRepo) {
+  const cfg = saved && typeof saved === "object" ? saved : {};
+  const remembered = validRepo(cfg.repo) ? cfg.repo : validRepo(cfg.gitlabRepo) ? cfg.gitlabRepo : void 0;
+  const embedded = validRepo(bundledRepo) ? bundledRepo : void 0;
+  const previous = cfg.source === "GitHub" ? "GitHub" : cfg.source === "GitLab" && remembered ? "GitLab" : null;
+  if (cfg.manual === true && previous)
+    return { source: previous, repo: remembered ?? embedded, manual: true };
+  const repo = embedded ?? remembered;
+  const source = channel ?? previous;
+  return {
+    source: source === "GitLab" && !repo ? null : source,
+    repo,
+    manual: false
+  };
+}
+function selection(home2) {
+  let saved;
+  try {
+    saved = JSON.parse(
+      readFileSync4(join18(home2, "task-desk", "update-source.json"), "utf8")
+    );
+  } catch (e) {
+    if (!(e instanceof SyntaxError) && e.code !== "ENOENT")
+      throw e;
+  }
+  return resolveSelection(saved, packageSource, distributionRepo);
+}
+function saveSelection(home2, command2) {
+  const before = selection(home2);
+  let repo = before.repo;
+  if (command2.startsWith("GitLab.")) {
+    const address = Buffer.from(command2.slice(7), "base64url").toString();
+    repo = "git@" + address + "/codex-task-desk.git";
+    if (!validRepo(repo)) throw Error("\u8BF7\u586B\u5199\u6709\u6548\u7684 GitLab SSH \u4ED3\u5E93\u5730\u5740");
+    command2 = "GitLab";
+  }
+  const manual = command2 !== "auto";
+  if (!manual) {
+    if (!packageSource) throw Error("\u5B89\u88C5\u5305\u672A\u6807\u660E\u6765\u6E90\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9");
+    command2 = packageSource;
+    if (command2 === "GitLab" && distributionRepo) repo = distributionRepo;
+  }
+  if (command2 !== "GitHub" && command2 !== "GitLab")
+    throw Error("\u672A\u77E5\u7684\u66F4\u65B0\u6765\u6E90");
+  if (command2 === "GitLab" && !repo) throw Error("\u8BF7\u5148\u63D0\u4F9B GitLab \u4ED3\u5E93\u5730\u5740");
+  const value = {
+    source: command2,
+    manual,
+    ...command2 === "GitLab" ? { repo } : { gitlabRepo: repo }
+  };
+  const dir = join18(home2, "task-desk");
+  mkdirSync5(dir, { recursive: true, mode: 448 });
+  const tmp = join18(dir, ".source-" + randomUUID9());
+  try {
+    writeFileSync3(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
+    renameSync2(tmp, join18(dir, "update-source.json"));
+  } finally {
+    rmSync4(tmp, { force: true });
+  }
+}
+function updateSource(home2, selected = selection(home2)) {
+  if (!selected.source) throw Error("\u8BF7\u5148\u9009\u62E9\u66F4\u65B0\u6765\u6E90");
+  const repo = selected.source === "GitLab" ? selected.repo : void 0;
+  if (selected.source === "GitLab" && !validRepo(repo))
+    throw Error("GitLab \u6765\u6E90\u4E0D\u53EF\u7528");
+  return {
+    name: repo ? "GitLab" : "GitHub",
+    isCurrent: () => {
+      const latest = selection(home2);
+      return selected.source === latest.source && (!repo || latest.repo === repo);
+    },
+    async read(file2, limit) {
+      const timeout = limit > 1e5 ? 25e3 : 8e3;
+      if (repo) {
+        let archive;
+        try {
+          archive = (await run(
+            "/usr/bin/git",
+            ["archive", "--format=tar", "--remote=" + repo, "main", file2],
+            {
+              cwd: home2,
+              encoding: "buffer",
+              timeout,
+              maxBuffer: limit + 65536,
+              env: {
+                ...process.env,
+                GIT_TERMINAL_PROMPT: "0",
+                GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5"
+              }
+            }
+          )).stdout;
+        } catch (e) {
+          if (String(e.stderr).includes(
+            "did not match any files"
+          ))
+            return null;
+          throw Error("\u65E0\u6CD5\u8BFB\u53D6 GitLab\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u548C\u4ED3\u5E93\u8BFB\u53D6\u6743\u9650");
+        }
+        const child = run("/usr/bin/tar", ["-xOf", "-", file2], {
+          encoding: "buffer",
+          timeout,
+          maxBuffer: limit
+        });
+        child.child.stdin?.on("error", () => {
+        }).end(archive);
+        return (await child).stdout;
+      }
+      const response = await fetch(github + file2, {
+        signal: AbortSignal.timeout(timeout),
+        redirect: "error",
+        cache: "no-store"
+      });
+      if (response.status === 404) return null;
+      if (!response.ok || !response.body)
+        throw Error("\u65E0\u6CD5\u8BFB\u53D6 GitHub\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      const reader = response.body.getReader(), chunks = [];
+      let size = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if ((size += value.length) > limit) {
+          await reader.cancel();
+          throw Error("\u66F4\u65B0\u6587\u4EF6\u8FC7\u5927");
+        }
+        chunks.push(value);
+      }
+      return Buffer.concat(chunks);
+    }
+  };
 }
 
 // desk/updates.ts
@@ -30364,6 +30681,8 @@ var Updates = class {
       8e6
     );
     const latest = this.read();
+    if (this.source.isCurrent?.() === false)
+      throw Error("\u66F4\u65B0\u6765\u6E90\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
     if (!bytes || latest.raw !== s.raw || latest.error || latest.pending)
       throw Error("\u66F4\u65B0\u5305\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
     activate(this.home, this.current, item, bytes, this.root);
@@ -30394,90 +30713,60 @@ var Updates = class {
     return this.status();
   }
 };
-
-// desk/server/update-source.ts
-import { execFile as execFile5 } from "node:child_process";
-import { readFileSync as readFileSync3 } from "node:fs";
-import { join as join17 } from "node:path";
-import { promisify as promisify5 } from "node:util";
-var run = promisify5(execFile5);
-var github = "https://raw.githubusercontent.com/FlyToAir/codex-task-desk/main/";
-function updateSource(home2) {
-  let repo;
-  try {
-    const settings = JSON.parse(
-      readFileSync3(join17(home2, "task-desk", "update-source.json"), "utf8")
-    );
-    if (settings.source === "GitLab" && /^git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*\/codex-task-desk\.git$/.test(
-      settings.repo
-    ))
-      repo = settings.repo;
-    else if (settings.source !== "GitHub") throw Error();
-  } catch (e) {
-    if (e.code !== "ENOENT")
-      throw Error("\u66F4\u65B0\u6765\u6E90\u914D\u7F6E\u65E0\u6548\uFF0C\u8BF7\u6838\u5BF9\u5B89\u88C5\u6765\u6E90");
+var UpdateManager = class {
+  constructor(db, current, root, home2) {
+    this.db = db;
+    this.current = current;
+    this.root = root;
+    this.home = home2;
   }
-  return {
-    name: repo ? "GitLab" : "GitHub",
-    async read(file2, limit) {
-      const timeout = limit > 1e5 ? 25e3 : 8e3;
-      if (repo) {
-        let archive;
-        try {
-          archive = (await run(
-            "/usr/bin/git",
-            ["archive", "--format=tar", "--remote=" + repo, "main", file2],
-            {
-              cwd: home2,
-              encoding: "buffer",
-              timeout,
-              maxBuffer: limit + 65536,
-              env: {
-                ...process.env,
-                GIT_TERMINAL_PROMPT: "0",
-                GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5"
-              }
-            }
-          )).stdout;
-        } catch (e) {
-          if (String(e.stderr).includes(
-            "did not match any files"
-          ))
-            return null;
-          throw Error("\u65E0\u6CD5\u8BFB\u53D6 GitLab\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u548C\u4ED3\u5E93\u8BFB\u53D6\u6743\u9650");
-        }
-        const child = run("/usr/bin/tar", ["-xOf", "-", file2], {
-          encoding: "buffer",
-          timeout,
-          maxBuffer: limit
-        });
-        child.child.stdin?.on("error", () => {
-        }).end(archive);
-        return (await child).stdout;
-      }
-      const response = await fetch(github + file2, {
-        signal: AbortSignal.timeout(timeout),
-        redirect: "error",
-        cache: "no-store"
-      });
-      if (response.status === 404) return null;
-      if (!response.ok || !response.body)
-        throw Error("\u65E0\u6CD5\u8BFB\u53D6 GitHub\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
-      const reader = response.body.getReader(), chunks = [];
-      let size = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if ((size += value.length) > limit) {
-          await reader.cancel();
-          throw Error("\u66F4\u65B0\u6587\u4EF6\u8FC7\u5927");
-        }
-        chunks.push(value);
-      }
-      return Buffer.concat(chunks);
+  db;
+  current;
+  root;
+  home;
+  service;
+  identity = "";
+  resolve() {
+    const choice = selection(this.home);
+    const identity = JSON.stringify(choice);
+    if (identity !== this.identity) {
+      this.service = choice.source ? new Updates(
+        this.db,
+        updateSource(this.home, choice),
+        this.current,
+        this.root,
+        this.home
+      ) : void 0;
+      this.identity = identity;
     }
-  };
-}
+    return choice;
+  }
+  status() {
+    const choice = this.resolve();
+    const state = this.service?.status() ?? {
+      source: null,
+      version: this.current.version,
+      enabled: !this.db.prepare("SELECT 1 FROM preferences WHERE key='update-disabled'").get()
+    };
+    return {
+      ...state,
+      manual: choice.manual,
+      distribution: packageSource,
+      hasGitLab: !!choice.repo
+    };
+  }
+  async handle(wire) {
+    const prefix = updatePrefix + "origin.";
+    if (wire.startsWith(prefix)) {
+      saveSelection(this.home, wire.slice(prefix.length));
+    } else {
+      this.resolve();
+      if (!this.service) throw Error("\u8BF7\u5148\u9009\u62E9\u66F4\u65B0\u6765\u6E90");
+      await this.service.handle(wire);
+    }
+    return this.status();
+  }
+};
 
 // desk/server/worker.ts
 var home = workerData.home;
@@ -30490,7 +30779,7 @@ var updater;
 function updateService() {
   if (!updater) {
     const root = fileURLToPath(new URL("../../", import.meta.url)).replace(/\/$/, "");
-    updater = new Updates(store.db, updateSource(home), running(root, home), root, home);
+    updater = new UpdateManager(store.db, running(root, home), root, home);
   }
   return updater;
 }
@@ -30500,7 +30789,7 @@ var quota = new QuotaReader(home, store.db);
 function readTicketRules() {
   try {
     return JSON.parse(
-      readFileSync4(join18(home, "task-desk", "ticket-links.json"), "utf8")
+      readFileSync5(join19(home, "task-desk", "ticket-links.json"), "utf8")
     );
   } catch {
     return void 0;
@@ -30517,7 +30806,7 @@ var bridge = new StatusBridge({
 function catalog() {
   try {
     const { models: models2 } = JSON.parse(
-      readFileSync4(join18(home, "models_cache.json"), "utf8")
+      readFileSync5(join19(home, "models_cache.json"), "utf8")
     );
     return models2.filter((m) => m.visibility === "list").map((m) => ({
       slug: m.slug,
@@ -30557,15 +30846,15 @@ var parents = /* @__PURE__ */ new Map();
 var pending = /* @__PURE__ */ new Map();
 function shortcutStatus(settings) {
   try {
-    const path = join18(homedir3(), "Library/Application Support/Task Desk Menu/status.json");
-    const status = JSON.parse(readFileSync4(path, "utf8"));
+    const path = join19(homedir3(), "Library/Application Support/Task Desk Menu/status.json");
+    const status = JSON.parse(readFileSync5(path, "utf8"));
     if (!Number.isSafeInteger(status.pid) || status.pid <= 0) return "offline";
     process.kill(status.pid, 0);
     if (typeof status.shortcutLabel !== "string") return "upgrade";
     if (typeof status.shortcutCheckedAt !== "number" || Math.abs(Date.now() / 1e3 - status.shortcutCheckedAt) > 45) return "offline";
     const shortcut = settings.shortcut ?? defaultShortcut;
-    const label = shortcutModifiers[shortcut.modifiers] + shortcut.key;
-    if (shortcut.enabled && status.shortcutLabel === label && status.shortcutError)
+    const label2 = shortcutModifiers[shortcut.modifiers] + shortcut.key;
+    if (shortcut.enabled && status.shortcutLabel === label2 && status.shortcutError)
       return "conflict";
     return "ready";
   } catch {

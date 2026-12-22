@@ -11,6 +11,9 @@ const [source, type] = process.argv.slice(2);
 if (!["GitHub", "GitLab"].includes(source) || !["hot", "full"].includes(type))
   throw Error("请指定 GitHub 或 GitLab，以及 hot 或 full");
 const root = resolve("releases/task-desk/plugins/codex-task-desk");
+const worker = readFileSync(join(root, "runtime/server/worker.mjs"), "utf8");
+if (!worker.includes("task-desk-distribution:" + source))
+  throw Error("打包来源与构建不符，请使用对应渠道的源码");
 const { version } = JSON.parse(
   readFileSync(join(root, ".codex-plugin/plugin.json"), "utf8"),
 );
@@ -27,7 +30,7 @@ if (!notes?.length) throw Error("缺少本版本更新说明");
 const bytes = gzipSync(
   JSON.stringify({
     html: readFileSync(join(root, "runtime/ui/index.html"), "utf8"),
-    worker: readFileSync(join(root, "runtime/server/worker.mjs"), "utf8"),
+    worker,
   }),
 );
 if (bytes.length > 8000000) throw Error("更新包过大");

@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { distribution, distributionRepo } from "./distribution.js";
+import type { Channel } from "../updates.js";
+import {
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  mkdirSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -8,29 +17,121 @@ const github =
   "https://raw.githubusercontent.com/FlyToAir/codex-task-desk/main/";
 export type Source = {
   name: "GitHub" | "GitLab";
+  isCurrent?: () => boolean;
   read: (path: string, limit: number) => Promise<Buffer | null>;
 };
 
-export function updateSource(home: string): Source {
-  let repo: string | undefined;
+const label = /^task-desk-distribution:(GitHub|GitLab)$/.exec(
+  distribution,
+)?.[1];
+export const packageSource: Channel | undefined =
+  label === "GitHub" || label === "GitLab" ? label : undefined;
+
+const repoPattern =
+  /^git@[a-zA-Z0-9][a-zA-Z0-9.-]*:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*\/codex-task-desk\.git$/;
+function validRepo(v: unknown): v is string {
+  return typeof v === "string" && repoPattern.test(v);
+}
+export type Selection = {
+  source: Channel | null;
+  repo?: string;
+  manual: boolean;
+};
+export function resolveSelection(
+  saved: unknown,
+  channel?: Channel,
+  bundledRepo?: string,
+): Selection {
+  const cfg = (saved && typeof saved === "object" ? saved : {}) as Record<
+    string,
+    unknown
+  >;
+  const remembered = validRepo(cfg.repo)
+    ? cfg.repo
+    : validRepo(cfg.gitlabRepo)
+      ? cfg.gitlabRepo
+      : undefined;
+  const embedded = validRepo(bundledRepo) ? bundledRepo : undefined;
+  const previous =
+    cfg.source === "GitHub"
+      ? "GitHub"
+      : cfg.source === "GitLab" && remembered
+        ? "GitLab"
+        : null;
+  if (cfg.manual === true && previous)
+    return { source: previous, repo: remembered ?? embedded, manual: true };
+  const repo = embedded ?? remembered;
+  const source = channel ?? previous;
+  return {
+    source: source === "GitLab" && !repo ? null : source,
+    repo,
+    manual: false,
+  };
+}
+export function selection(home: string): Selection {
+  let saved: unknown;
   try {
-    const settings = JSON.parse(
+    saved = JSON.parse(
       readFileSync(join(home, "task-desk", "update-source.json"), "utf8"),
     );
-    if (
-      settings.source === "GitLab" &&
-      /^git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*\/codex-task-desk\.git$/.test(
-        settings.repo,
-      )
-    )
-      repo = settings.repo;
-    else if (settings.source !== "GitHub") throw Error();
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      throw Error("更新来源配置无效，请核对安装来源");
+    if (
+      !(e instanceof SyntaxError) &&
+      (e as NodeJS.ErrnoException).code !== "ENOENT"
+    )
+      throw e;
   }
+  return resolveSelection(saved, packageSource, distributionRepo);
+}
+
+export function saveSelection(home: string, command: string) {
+  const before = selection(home);
+  let repo = before.repo;
+  // Only accept the SSH repository format already supported by the installer.
+  if (command.startsWith("GitLab.")) {
+    const address = Buffer.from(command.slice(7), "base64url").toString();
+    repo = "git@" + address + "/codex-task-desk.git";
+    if (!validRepo(repo)) throw Error("请填写有效的 GitLab SSH 仓库地址");
+    command = "GitLab";
+  }
+  const manual = command !== "auto";
+  if (!manual) {
+    if (!packageSource) throw Error("安装包未标明来源，请手动选择");
+    command = packageSource;
+    if (command === "GitLab" && distributionRepo) repo = distributionRepo;
+  }
+  if (command !== "GitHub" && command !== "GitLab")
+    throw Error("未知的更新来源");
+  if (command === "GitLab" && !repo) throw Error("请先提供 GitLab 仓库地址");
+  const value = {
+    source: command,
+    manual,
+    ...(command === "GitLab" ? { repo } : { gitlabRepo: repo }),
+  };
+  const dir = join(home, "task-desk");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = join(dir, ".source-" + randomUUID());
+  try {
+    writeFileSync(tmp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+    renameSync(tmp, join(dir, "update-source.json"));
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+export function updateSource(home: string, selected = selection(home)): Source {
+  if (!selected.source) throw Error("请先选择更新来源");
+  const repo = selected.source === "GitLab" ? selected.repo : undefined;
+  if (selected.source === "GitLab" && !validRepo(repo))
+    throw Error("GitLab 来源不可用");
   return {
     name: repo ? "GitLab" : "GitHub",
+    isCurrent: () => {
+      const latest = selection(home);
+      return (
+        selected.source === latest.source && (!repo || latest.repo === repo)
+      );
+    },
     async read(file, limit) {
       const timeout = limit > 100000 ? 25000 : 8000;
       if (repo) {

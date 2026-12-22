@@ -27,9 +27,8 @@ import { History, readIndex } from "./history.js";
 import { QuotaReader } from "./quota.js";
 import { week } from "../quota.js";
 import {fileURLToPath} from "node:url";
-import {Updates} from "./updates.js";
+import {UpdateManager} from "./updates.js";
 import {running} from "./update-package.js";
-import {updateSource} from "./update-source.js";
 import {updatePrefix} from "../updates.js";
 
 const home: string = workerData.home;
@@ -37,11 +36,11 @@ let chats = new Map<string, Conversation>();
 const store: Store = new Store(home, (t) =>
   capture(t, chats, store.settings()).hash,
 );
-let updater:Updates|undefined;
+let updater:UpdateManager|undefined;
 function updateService(){
  if(!updater){
  const root=fileURLToPath(new URL("../../",import.meta.url)).replace(/\/$/,"");
- updater=new Updates(store.db,updateSource(home),running(root,home),root,home);
+ updater=new UpdateManager(store.db,running(root,home),root,home);
  }
  return updater;
 }

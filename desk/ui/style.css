@@ -2117,3 +2117,32 @@ dialog label.shortcut-toggle {
   font-size: 13px;
 }
 .desk-updates label.check { display: flex; margin-top: 4px; }
+.source-choice { display:grid; gap:14px; margin-top:12px; }
+.source-choice select, .source-choice input { width:100%; }
+
+.blank-workspace, .workspace-menu {
+  display: grid;
+  gap: 6px;
+}
+.blank-workspace .end { color: var(--accent); font-size: 13px; }
+.blank-workspace .workspace-item {
+  width: 100%;
+  display: flex;
+  text-align: left;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  white-space: normal;
+}
+.workspace-item span { flex: 1; overflow-wrap: anywhere; }
+.workspace-item small { color: var(--sub); font-weight: 400; }
+.workspace-item svg { flex: none; }
+.workspace-menu {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 9px;
+}
+.workspace-results { max-height: 210px; overflow: auto; overscroll-behavior: contain; }
+.workspace-results > small { color: var(--sub); padding: 6px 9px 2px; }
+.workspace-results button[aria-pressed="true"] { background: var(--tint); color: var(--accent); }

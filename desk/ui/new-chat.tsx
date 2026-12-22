@@ -1,3 +1,5 @@
+import { WorkspacePicker } from "./workspace-picker";
+import { folderRequest, type Workspaces } from "../workspaces";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Folder,
@@ -56,7 +58,8 @@ export function NewChat({
   onLinked: (notice?: string) => void;
   close: () => void;
 }) {
-  const [dirs, setDirs] = useState<string[]>(),
+  const [spaces, setSpaces] = useState<Workspaces>(),
+    dirs = spaces?.dirs,
     [cwd, choose] = useState("");
   const [message, change] = useState(seed),
     [error, warn] = useState("");
@@ -137,7 +140,7 @@ export function NewChat({
       : inherited
         ? sourceProblem
         : !cwd.trim()
-          ? "请选择或填写工作目录"
+          ? "请选择工作空间"
           : !message.trim()
             ? "请填写首条消息"
             : "");
@@ -157,11 +160,11 @@ export function NewChat({
         : problem || summaryProblem;
   useEffect(() => {
     let active = true;
-    call<{ dirs: string[] }>("chat", { id })
-      .then(({ dirs }) => {
+    call<Workspaces>("chat", { id })
+      .then((data) => {
         if (active) {
-          setDirs(dirs);
-          if (dirs.length === 1) choose(dirs[0]);
+          setSpaces(data);
+          choose(data.dirs[0] ?? data.current ?? "");
         }
       })
       .catch((e) => {
@@ -292,6 +295,21 @@ export function NewChat({
       warn(e instanceof Error ? e.message : "无法停止生成");
     } finally {
       setStopping(false);
+    }
+  }
+  async function addWorkspace() {
+    if (busy || !spaces) return;
+    lock(true);
+    warn("");
+    try {
+      const { selected } = await call<{ selected: string | null }>("chat", { id, draft: folderRequest });
+      if (!selected) return;
+      setSpaces({ ...spaces, added: [selected, ...(spaces.added ?? []).filter(p => p !== selected)] });
+      choose(selected);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "无法选择文件夹");
+    } finally {
+      lock(false);
     }
   }
   async function launch(e: React.FormEvent) {
@@ -516,40 +534,17 @@ export function NewChat({
               />
             </label>
           </>
-        ) : dirs === undefined ? (
-          <small>正在读取目录…</small>
-        ) : dirs.length === 1 ? (
-          <div className="row chat-path">
-            <Folder size={15} />
-            {cwd}
-          </div>
+        ) : !spaces ? (
+          <small>正在读取工作空间…</small>
         ) : (
-          <label>
-            工作目录
-            {dirs.length ? (
-              <select
-                required
-                disabled={busy}
-                value={cwd}
-                onChange={(e) => choose(e.target.value)}
-              >
-                <option value="" disabled>
-                  选择工作目录
-                </option>
-                {dirs.map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                required
-                disabled={busy}
-                value={cwd}
-                onChange={(e) => choose(e.target.value)}
-                placeholder="输入本机工作目录的绝对路径"
-              />
-            )}
-          </label>
+          <WorkspacePicker
+            key={cwd}
+            data={spaces}
+            cwd={cwd}
+            disabled={busy}
+            choose={choose}
+            add={addWorkspace}
+          />
         )}
         {mode === "summary" && summary.state !== "idle" && (
           <section className="handoff-panel" aria-live="polite">

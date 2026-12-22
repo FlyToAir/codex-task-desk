@@ -165,3 +165,84 @@ test("源码仓没有签名包时只报告版本，不安装；失败后当天�
   assert.ok(newer("0.10.0", "0.9.9"));
   assert.ok(!newer("0.6.33", "0.6.37"));
 });
+
+import {
+  packageSource,
+  resolveSelection,
+  saveSelection,
+  selection,
+  updateSource,
+} from "./server/update-source";
+import { UpdateManager } from "./server/updates";
+const ssh = "git@git.example.org:team/codex-task-desk.git";
+test("发行来源优先于旧的自动记录，用户手动选择优先，信息不足不自动联网", () => {
+  const old = { source: "GitLab", repo: ssh };
+  assert.equal(resolveSelection(old, "GitHub").source, "GitHub");
+  assert.equal(
+    resolveSelection({ ...old, manual: true }, "GitHub").source,
+    "GitLab",
+  );
+  assert.equal(
+    resolveSelection({ source: "GitHub" }, "GitLab", ssh).source,
+    "GitLab",
+  );
+  assert.equal(resolveSelection(old).source, "GitLab");
+  assert.equal(resolveSelection({ source: "GitHub" }).source, "GitHub");
+  assert.equal(
+    resolveSelection({ source: "GitLab", repo: "bad" }).source,
+    null,
+  );
+  assert.equal(resolveSelection(null).source, null);
+  assert.throws(
+    () => updateSource(".", resolveSelection(null)),
+    /选择更新来源/,
+  );
+});
+test("新安装匹配打包来源，切换持久化并能跨窗口恢复自动识别", async (t) => {
+  const { home, base } = fixture(t);
+  const store = new Store(home);
+  t.after(() => store.db.close());
+  const manager = () => new UpdateManager(store.db, base, "", home);
+  const first = manager(),
+    other = manager();
+  assert.equal(first.status().source, packageSource);
+  assert.ok(
+    readFileSync(
+      resolve(
+        "releases/task-desk/plugins/codex-task-desk/runtime/server/worker.mjs",
+      ),
+      "utf8",
+    ).includes("task-desk-distribution:" + packageSource),
+  );
+  await first.handle(cmd("origin", "GitHub"));
+  const oldSource = updateSource(home);
+  assert.equal(other.status().source, "GitHub");
+  const target =
+    "GitLab." + Buffer.from("git.example.org:team").toString("base64url");
+  await first.handle(cmd("origin", target));
+  assert.equal(oldSource.isCurrent!(), false);
+  assert.equal(other.status().source, "GitLab");
+  assert.equal(other.status().manual, true);
+  assert.equal(selection(home).repo, ssh);
+  await first.handle(cmd("origin", "GitHub"));
+  await manager().handle(cmd("origin", "GitLab"));
+  assert.equal(selection(home).repo, ssh);
+  assert.throws(() =>
+    saveSelection(
+      home,
+      "GitLab." + Buffer.from("bad@host:../team").toString("base64url"),
+    ),
+  );
+  assert.equal(selection(home).repo, ssh);
+  await other.handle(cmd("origin", "auto"));
+  assert.equal(first.status().source, packageSource);
+  assert.equal(first.status().manual, false);
+});
+test("下载期间其他窗口换源时拒绝切换版本", async (t) => {
+  const { service, source, ptr } = fixture(t);
+  const a = service();
+  const { candidate } = await a.handle(cmd("check"));
+  source.isCurrent = () => false;
+  await assert.rejects(a.handle(cmd("install", candidate!.id)), /来源已改变/);
+  assert.equal(existsSync(ptr), false);
+});

@@ -9,6 +9,7 @@ import { call } from "./client";
 import { Modal } from "./forms";
 
 function description(info: UpdateStatus) {
+  if (!info.source) return "无法识别安装来源，选择前不会联网检查。";
   if (info.error) return info.error;
   if (info.candidate)
     return (
@@ -25,12 +26,113 @@ function description(info: UpdateStatus) {
   return "已是最新版本";
 }
 
+function SourceDialog({
+  info,
+  busy,
+  close,
+  apply,
+  error,
+}: {
+  info: UpdateStatus;
+  busy: boolean;
+  close: () => void;
+  apply: (value: string) => void;
+  error: string;
+}) {
+  const [target, set] = useState<string>(
+    info.manual
+      ? (info.source ?? "")
+      : info.distribution
+        ? "auto"
+        : (info.source ?? ""),
+  );
+  const [address, edit] = useState("");
+  const needsRepo = target === "GitLab" && !info.hasGitLab;
+  const match = address
+    .trim()
+    .match(/^git@([a-zA-Z0-9.-]+:[a-zA-Z0-9_.\/-]+)\/codex-task-desk\.git$/);
+  const value = needsRepo
+    ? match
+      ? "GitLab." +
+        btoa(match[1])
+          .replaceAll("+", "-")
+          .replaceAll("/", "_")
+          .replace(/=+$/, "")
+      : ""
+    : target;
+  const tooLong = updateRequest("origin", value).model.length > 100;
+  return (
+    <Modal title="选择更新来源" close={close}>
+      <div className="source-choice">
+        <p>
+          {info.source
+            ? "切换后只从所选来源检查更新，保留本机任务和会话。"
+            : "当前版本没有可识别的来源。请按最初安装方式选择，选择前不会联网检查。"}
+        </p>
+        <label>
+          更新来源
+          <select value={target} onChange={(e) => set(e.target.value)}>
+            {!target && (
+              <option disabled value="">
+                请选择
+              </option>
+            )}
+            {info.distribution && (
+              <option value="auto">跟随安装包（{info.distribution}）</option>
+            )}
+            <option value="GitHub">GitHub 公开版</option>
+            <option value="GitLab">GitLab 自管仓库</option>
+          </select>
+        </label>
+        {needsRepo && (
+          <label>
+            GitLab SSH 仓库地址
+            <input
+              placeholder="git@host:group/codex-task-desk.git"
+              value={address}
+              onChange={(e) => edit(e.target.value)}
+            />
+            {address && (!match || tooLong) && (
+              <small>
+                {tooLong
+                  ? "地址过长，请使用较短的 SSH 主机别名"
+                  : "请使用上方格式的仓库地址"}
+              </small>
+            )}
+          </label>
+        )}
+        {target === "GitLab" && (
+          <small>需有 SSH 读取权限。连接失败时不会自动改用 GitHub。</small>
+        )}
+        <small>
+          选择立即保存。若目标版本与当前启动器不兼容，需按目标仓库说明完整升级。
+        </small>
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          <button type="button" onClick={close} disabled={busy}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !value || tooLong}
+            onClick={() => apply(value)}
+          >
+            确认来源
+          </button>
+        </footer>
+      </div>
+    </Modal>
+  );
+}
+
 export function useUpdates(
   info: UpdateStatus | undefined,
   changed: (value: UpdateStatus) => void,
   refresh: () => Promise<void>,
 ) {
   const [action, setAction] = useState<UpdateAction>();
+  const [choosing, choose] = useState(false);
   const [message, notify] = useState("");
   const [selected, select] = useState<UpdateStatus["candidate"]>();
   const running = useRef(false),
@@ -46,6 +148,10 @@ export function useUpdates(
       const reply = await call<UpdateStatus>("settings", updateRequest(op, id));
       if (!reply.source) throw Error("请刷新工作台后再试");
       changed(reply);
+      if (op === "origin") {
+        choose(false);
+        select(undefined);
+      }
       if (op === "install" || op === "skip") select(undefined);
       if (op === "install") await refresh();
       if (op === "check" && reply.candidate && !reply.error)
@@ -59,13 +165,14 @@ export function useUpdates(
     }
   }
   useEffect(() => {
-    if (!info?.enabled) return;
+    if (!info?.enabled || !info.source) return;
     let visible = false;
     function opened() {
       if (document.hidden || !visible || running.current) return;
       const today = new Date().toLocaleDateString("sv-SE");
-      if (lastOpen.current === today) return;
-      lastOpen.current = today;
+      const key = current.current?.source + today;
+      if (lastOpen.current === key) return;
+      lastOpen.current = key;
       if (
         current.current?.checked &&
         new Date(current.current.checked).toLocaleDateString("sv-SE") === today
@@ -87,40 +194,65 @@ export function useUpdates(
       window.removeEventListener("focus", opened);
       window.removeEventListener("pageshow", opened);
     };
-  }, [info?.enabled]);
+  }, [info?.enabled, info?.source]);
+  useEffect(() => {
+    select(undefined);
+    notify("");
+  }, [info?.source]);
   const candidate = info?.candidate;
   const close = () => {
     if (!running.current) {
       select(undefined);
+      choose(false);
       notify("");
     }
   };
   return {
-    open: !!selected,
-    badge: candidate && info?.skipped !== candidate.version && !info?.error && (
-      <button
-        className="flat accent"
-        disabled={!!action}
-        onClick={() => {
-          notify("");
-          select(candidate);
-        }}
-      >
-        <ArrowUpCircle size={15} />
-        新版本 {candidate.version}
-      </button>
-    ),
+    open: !!selected || choosing,
+    badge:
+      info && !info.source ? (
+        <button className="flat accent" onClick={() => choose(true)}>
+          选择更新来源
+        </button>
+      ) : (
+        candidate &&
+        info?.skipped !== candidate.version &&
+        !info?.error && (
+          <button
+            className="flat accent"
+            disabled={!!action}
+            onClick={() => {
+              notify("");
+              select(candidate);
+            }}
+          >
+            <ArrowUpCircle size={15} />
+            新版本 {candidate.version}
+          </button>
+        )
+      ),
     settings: info ? (
       <section className="desk-updates">
         <div className="row">
           <h3>版本与更新</h3>
           <small>
-            v{info.version} · {info.source}
+            v{info.version} · {info.source ?? "未选择"}
+            {info.manual ? "（手动）" : ""}
           </small>
           <button
+            className="flat accent end"
             type="button"
-            className="end"
             disabled={!!action}
+            onClick={() => {
+              notify("");
+              choose(true);
+            }}
+          >
+            {info.source ? "切换来源" : "选择来源"}
+          </button>
+          <button
+            type="button"
+            disabled={!!action || !info.source}
             onClick={() => void run("check")}
           >
             <RefreshCw size={14} />
@@ -142,7 +274,7 @@ export function useUpdates(
           <input
             type="checkbox"
             checked={info.enabled}
-            disabled={!!action}
+            disabled={!!action || !info.source}
             onChange={(e) => void run(e.target.checked ? "enable" : "disable")}
           />
           每天首次打开看板时检查更新
@@ -152,45 +284,57 @@ export function useUpdates(
     ) : (
       <small>更新服务不可用，请核对安装来源和版本配置。</small>
     ),
-    dialog: selected && (
-      <Modal title="发现新版本" close={close}>
-        <p>
-          {info?.version} → <strong>{selected.version}</strong> · {info?.source}
-        </p>
-        <ul>
-          {selected.notes.map((line, i) => (
-            <li key={i}>{line}</li>
-          ))}
-        </ul>
-        <p>
-          {selected.hot
-            ? "确认后下载并校验更新包，工作台空闲时切换。若设置页仍打开，请先保存或关闭设置。"
-            : "此版本需要完整升级。请按原安装来源的说明更新插件并重启 Codex。"}
-        </p>
-        {message && <p role="alert">{message}</p>}
-        <footer style={{ marginTop: 16 }}>
-          <button
-            type="button"
-            disabled={!!action}
-            onClick={() => void run("skip", selected.id)}
-          >
-            跳过此版本
-          </button>
-          <button type="button" disabled={!!action} onClick={close}>
-            稍后提醒
-          </button>
-          {selected.hot && (
-            <button
-              type="button"
-              className="primary"
-              disabled={!!action}
-              onClick={() => void run("install", selected.id)}
-            >
-              {action === "install" ? "正在更新…" : "立即更新"}
-            </button>
-          )}
-        </footer>
-      </Modal>
-    ),
+    dialog:
+      choosing && info ? (
+        <SourceDialog
+          info={info}
+          busy={!!action}
+          error={message}
+          close={close}
+          apply={(value) => void run("origin", value)}
+        />
+      ) : (
+        selected && (
+          <Modal title="发现新版本" close={close}>
+            <p>
+              {info?.version} → <strong>{selected.version}</strong> ·{" "}
+              {info?.source}
+            </p>
+            <ul>
+              {selected.notes.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+            <p>
+              {selected.hot
+                ? "确认后下载并校验更新包，工作台空闲时切换。若设置页仍打开，请先保存或关闭设置。"
+                : "此版本需要完整升级。请按所选更新来源的说明更新插件并重启 Codex。"}
+            </p>
+            {message && <p role="alert">{message}</p>}
+            <footer style={{ marginTop: 16 }}>
+              <button
+                type="button"
+                disabled={!!action}
+                onClick={() => void run("skip", selected.id)}
+              >
+                跳过此版本
+              </button>
+              <button type="button" disabled={!!action} onClick={close}>
+                稍后提醒
+              </button>
+              {selected.hot && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!!action}
+                  onClick={() => void run("install", selected.id)}
+                >
+                  {action === "install" ? "正在更新…" : "立即更新"}
+                </button>
+              )}
+            </footer>
+          </Modal>
+        )
+      ),
   };
 }

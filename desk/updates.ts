@@ -1,5 +1,9 @@
+export type Channel = "GitHub" | "GitLab";
 export type UpdateStatus = {
-  source: "GitHub" | "GitLab";
+  source: Channel | null;
+  distribution?: Channel;
+  manual?: boolean;
+  hasGitLab?: boolean;
   version: string;
   checked?: number;
   latest?: string;
@@ -13,7 +17,7 @@ export type UpdateStatus = {
 // this wire adapter isolated and never persist its reserved model names.
 export const updatePrefix = ".task-desk.v1.";
 export type UpdateAction =
-  "daily" | "check" | "enable" | "disable" | "skip" | "install";
+  "daily" | "check" | "enable" | "disable" | "skip" | "install" | "origin";
 export function updateRequest(action: UpdateAction, id = "") {
   return {
     model: updatePrefix + action + (id ? "." + id : ""),
