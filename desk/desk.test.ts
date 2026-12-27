@@ -133,6 +133,25 @@ test("安装分界、旧对话新发言、侧边会话、归并与重新启动",
   await call("open");
   assert.equal((await call("usage", { from: 0, mode: "all" })).total.calls, 0);
   assert.equal((await call("snapshot")).tasks.length, 0);
+  const { defaults } = await import("./controls");
+  const options = (await call("snapshot")).settings;
+  await call("settings", {
+    ...options,
+    ai: { ...defaults, budget: 50000, enabled: false },
+  });
+  assert.match((await call("snapshot")).guard.reason, /总开关/);
+  const initial = await call("recap", { action: "visit" });
+  assert.deepEqual(initial.items, []);
+  assert.ok(
+    (await client.callTool({ name: "desk_summarize", arguments: { id } }))
+      .isError,
+  );
+  await client.close();
+  client = await connect();
+  const resumedSettings = await call("snapshot");
+  assert.equal(resumedSettings.settings.ai.budget, 50000);
+  assert.equal(resumedSettings.settings.ai.enabled, false);
+  await call("settings", { ...options, ai: defaults });
   await put(id, now, now);
   await put(second, old, now);
   const data: DeskData = await call("snapshot");

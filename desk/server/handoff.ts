@@ -311,20 +311,25 @@ export class Handoff {
         const lease = randomUUID();
         let tokens: Tokens | null = null,
           success = false;
-        this.store.usage.start(lease, {
-          at: Date.now(),
-          taskId: id,
-          title: task.title + " · 交接摘要",
-          project: task.project,
-          manual: true,
-          participants: [
-            {
-              id: source,
-              name: "交接摘要 · " + label,
-              weight: json.length,
-            },
-          ],
-        });
+        await this.store.guard.begin(
+          lease,
+          "handoff",
+          {
+            at: Date.now(),
+            taskId: id,
+            title: task.title + " · 交接摘要",
+            project: task.project,
+            manual: true,
+            participants: [
+              {
+                id: source,
+                name: "交接摘要 · " + label,
+                weight: json.length,
+              },
+            ],
+          },
+          signal,
+        );
         try {
           const result = output.parse(
             await this.provider(

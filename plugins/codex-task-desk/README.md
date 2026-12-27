@@ -2,7 +2,18 @@
 
 基于 MIT 授权的 jingchengyin/codex-kanban-plugin（9f46f1f）。GitHub 市场名为 codex-task-desk，离线包市场名为 task-desk-local，插件名均为 codex-task-desk。
 
-GitHub 市场版用 `codex plugin marketplace upgrade codex-task-desk` 刷新市场，再用 `codex plugin add codex-task-desk@codex-task-desk` 更新插件。侧边栏「…」中可点击任务工作台右侧的图钉固定。完整步骤见 [安装与更新](https://github.com/FlyToAir/codex-task-desk#快速安装)。
+GitHub 市场版用 `codex plugin marketplace upgrade codex-task-desk` 刷新市场，再用 `codex plugin add codex-task-desk@codex-task-desk` 更新插件。侧边栏「…」中可点击任务工作台右侧的图钉固定。完整步骤见公开仓库 README 的「快速安装」。
+
+## v0.7.0 工作回顾与预算
+
+本版需要完整更新插件并重启 Codex。关闭看板时需要定时投递的用户请同时更新菜单栏助手。
+
+- 点击看板导航右侧的「回看变化」查看晨间或离开期间的变化，展开原文或回到对应会话。确认看过不改变会话未读。首次使用只建立基线。
+- 在「工作台设置 → AI 功能与预算」分别控制回顾、日报、任务整理、摘要续聊和历史会话整理。回顾默认手动生成，自动模式会提交任务名、状态和最多 40 条公开消息片段，每条最多 1200 字。
+- 每日 Token 预算与周期剩余额度保护默认都为 0，表示不限制。达到预算、任一实时窗口剩余低于设定比例或无法核实已启用保护的实时额度时，暂停工作台的手动和自动新调用。正在运行的调用仍会结算。输入包含缓存，缺失用量不计入总量。
+- 机器人日报默认关闭。本人私信需要本地 lark-cli、机器人权限和准确的接收人 Open ID。仅数字模式不调用模型，不发送任务名。选中任务名和状态且允许 AI 日报后，发送前才会尝试总结。模型受限时使用基础日报。
+
+## 安装与首次使用
 
 从源码安装时，在仓库根目录执行 `npm ci` 和 `npm run desk:install`。安装校验通过后会请求桌面端直达看板。开发测试运行 `npm run desk:test`。
 
@@ -90,6 +101,6 @@ macOS 默认把完整摘要保存到 `~/Task Desk/交接摘要/`，文件名以�
 
 看板首次可见或重新聚焦时按本机自然日检查，多个窗口共享检查记录。设置底部可关闭自动检查，手动检查不受日期、开关和跳过版本限制。失败当天不轮询，可手动重试。点击「立即更新」才会请求运行包，工作台空闲时切换。仅提醒需要更换启动器或完整安装的版本。
 
-首次安装或升级从 Git origin 记录来源到 CODEX_HOME/task-desk/update-source.json，已有来源保留。公开仓使用 GitHub raw，私有仓使用 git archive 和已有 SSH 访问权限。从 v0.6.38 起，默认跟随安装包内的来源，未标记的包才沿用旧配置。两者都无法识别时，看板会提示选择来源，确认前不联网检查。可在「工作台设置 → 版本与更新 → 切换来源」手动指定或恢复跟随安装包。公开版首次切换到 GitLab 时需要提供可信的 SSH 仓库地址，且本机需有读取权限。切换只影响后续版本检查，跨渠道遇到不兼容启动器请按目标仓库完整升级。自管 GitLab 仓库安装请在首次升级时通过 TASK_DESK_UPDATE_REPO 指定 SSH 仓库地址。查询只读取固定文件，不上传用户数据。旧版启动器校验工具参数，设置通道在传输时为更新操作预留 .task-desk.v1. 前缀，Worker 独立处理，不写入模型设置。
+首次安装或升级从 Git origin 记录来源到 CODEX_HOME/task-desk/update-source.json，已有来源保留。公开仓使用 GitHub raw，私有仓使用 git archive 和已有 SSH 访问权限。安装包只声明渠道。未设置仓库时，请在「版本与更新」选 GitHub 并填写可信的仓库所有者，确认前不联网检查。可在「工作台设置 → 版本与更新 → 切换来源」手动指定或恢复跟随安装包。公开版首次切换到 GitLab 时需要提供可信的 SSH 仓库地址，且本机需有读取权限。切换只影响后续版本检查，跨渠道遇到不兼容启动器请按目标仓库完整升级。自管 GitLab 仓库安装请在首次升级时通过 TASK_DESK_UPDATE_REPO 指定 SSH 仓库地址。查询只读取固定文件，不上传用户数据。旧版启动器校验工具参数，设置通道在传输时为更新操作预留 .task-desk.v1. 前缀，Worker 独立处理，不写入模型设置。
 
 维护者在对应渠道的干净源码上执行 npm run desk:package-update -- GitHub hot（私有仓为 GitLab，完整升级为 full）。需要当前版本的 CHANGELOG.md 章节和匹配内置公钥的 Ed25519 签名私钥，默认读取 ~/.local/share/task-desk/release-ed25519.pem，或由 TASK_DESK_SIGNING_KEY 指定密钥文件路径。私钥不得随源码、安装包或日志分发。只生成 releases/updates/来源/版本 下的签名清单和热更新制品，不推送。发布时在对应仓库 main 根目录保留 updates/ 下的内容寻址文件并最后发布 latest.json。发布前确认制品经过测试、可兼容旧库，无启动器、权限或不可逆数据变化。未提供 latest.json 的仓库只读 package.json 作版本对照，不允许直接安装未签名源码。需回退时沿用 npm run desk:rollback。

@@ -176,7 +176,7 @@ import {
 import { UpdateManager } from "./server/updates";
 const ssh = "git@git.example.org:team/codex-task-desk.git";
 test("发行来源优先于旧的自动记录，用户手动选择优先，信息不足不自动联网", () => {
-  const old = { source: "GitLab", repo: ssh };
+  const old = { source: "GitLab", repo: ssh, githubOwner: "demo-team" };
   assert.equal(resolveSelection(old, "GitHub").source, "GitHub");
   assert.equal(
     resolveSelection({ ...old, manual: true }, "GitHub").source,
@@ -187,7 +187,22 @@ test("发行来源优先于旧的自动记录，用户手动选择优先，信�
     "GitLab",
   );
   assert.equal(resolveSelection(old).source, "GitLab");
-  assert.equal(resolveSelection({ source: "GitHub" }).source, "GitHub");
+  assert.equal(resolveSelection(old, "GitLab").repo, ssh);
+  assert.equal(resolveSelection({ source: "GitHub" }, "GitHub").source, null);
+  assert.equal(
+    resolveSelection({ source: "GitHub", githubOwner: "../invalid" }, "GitHub")
+      .source,
+    null,
+  );
+  assert.equal(
+    resolveSelection({ source: "GitHub", githubOwner: "demo-team" }, "GitHub")
+      .githubOwner,
+    "demo-team",
+  );
+  assert.equal(
+    resolveSelection({ source: "GitHub", githubOwner: "demo-team" }).source,
+    "GitHub",
+  );
   assert.equal(
     resolveSelection({ source: "GitLab", repo: "bad" }).source,
     null,
@@ -205,7 +220,11 @@ test("新安装匹配打包来源，切换持久化并能跨窗口恢复自动�
   const manager = () => new UpdateManager(store.db, base, "", home);
   const first = manager(),
     other = manager();
-  assert.equal(first.status().source, packageSource);
+  assert.equal(first.status().source, null);
+  assert.equal(first.status().distribution, packageSource);
+  assert.throws(() => saveSelection(home, "GitHub.bad/owner"), /所有者/);
+  assert.throws(() => saveSelection(home, "GitHub"), /所有者/);
+  assert.throws(() => saveSelection(home, "GitLab"), /仓库地址/);
   assert.ok(
     readFileSync(
       resolve(
@@ -214,7 +233,7 @@ test("新安装匹配打包来源，切换持久化并能跨窗口恢复自动�
       "utf8",
     ).includes("task-desk-distribution:" + packageSource),
   );
-  await first.handle(cmd("origin", "GitHub"));
+  await first.handle(cmd("origin", "GitHub.demo-team"));
   const oldSource = updateSource(home);
   assert.equal(other.status().source, "GitHub");
   const target =

@@ -40,26 +40,33 @@ function SourceDialog({
   error: string;
 }) {
   const [target, set] = useState<string>(
-    info.manual
-      ? (info.source ?? "")
-      : info.distribution
-        ? "auto"
-        : (info.source ?? ""),
+    !info.source
+      ? ""
+      : info.manual
+        ? (info.source ?? "")
+        : info.distribution
+          ? "auto"
+          : (info.source ?? ""),
   );
   const [address, edit] = useState("");
+  const needsOwner = target === "GitHub" && !info.hasGitHub;
   const needsRepo = target === "GitLab" && !info.hasGitLab;
   const match = address
     .trim()
     .match(/^git@([a-zA-Z0-9.-]+:[a-zA-Z0-9_.\/-]+)\/codex-task-desk\.git$/);
-  const value = needsRepo
-    ? match
-      ? "GitLab." +
-        btoa(match[1])
-          .replaceAll("+", "-")
-          .replaceAll("/", "_")
-          .replace(/=+$/, "")
+  const value = needsOwner
+    ? /^[a-z0-9][a-z0-9-]{0,38}$/i.test(address.trim())
+      ? "GitHub." + address.trim()
       : ""
-    : target;
+    : needsRepo
+      ? match
+        ? "GitLab." +
+          btoa(match[1])
+            .replaceAll("+", "-")
+            .replaceAll("/", "_")
+            .replace(/=+$/, "")
+        : ""
+      : target;
   const tooLong = updateRequest("origin", value).model.length > 100;
   return (
     <Modal title="选择更新来源" close={close}>
@@ -71,19 +78,41 @@ function SourceDialog({
         </p>
         <label>
           更新来源
-          <select value={target} onChange={(e) => set(e.target.value)}>
+          <select
+            value={target}
+            onChange={(e) => {
+              edit("");
+              set(e.target.value);
+            }}
+          >
             {!target && (
               <option disabled value="">
                 请选择
               </option>
             )}
-            {info.distribution && (
-              <option value="auto">跟随安装包（{info.distribution}）</option>
-            )}
+            {info.distribution &&
+              (info.distribution === "GitHub"
+                ? info.hasGitHub
+                : info.hasGitLab) && (
+                <option value="auto">跟随安装包（{info.distribution}）</option>
+              )}
             <option value="GitHub">GitHub 公开版</option>
             <option value="GitLab">GitLab 自管仓库</option>
           </select>
         </label>
+        {needsOwner && (
+          <label>
+            GitHub 仓库所有者
+            <input
+              placeholder="组织名或用户名"
+              value={address}
+              onChange={(e) => edit(e.target.value)}
+            />
+            <small>
+              只填写已核实的 codex-task-desk 仓库所有者。地址仅保存在本机。
+            </small>
+          </label>
+        )}
         {needsRepo && (
           <label>
             GitLab SSH 仓库地址

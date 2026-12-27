@@ -31,6 +31,9 @@ import {UpdateManager} from "./updates.js";
 import {running} from "./update-package.js";
 import {updatePrefix} from "../updates.js";
 
+import { Recaps } from "./recap.js";
+import { recordActivity, deliver, due } from "./daily.js";
+import { allows } from "../controls.js";
 const home: string = workerData.home;
 let chats = new Map<string, Conversation>();
 const store: Store = new Store(home, (t) =>
@@ -43,6 +46,23 @@ function updateService(){
  updater=new UpdateManager(store.db,running(root,home),root,home);
  }
  return updater;
+}
+const recaps = new Recaps(store);
+let latest: Conversation[] = [];
+let loading: Promise<DeskData> | undefined;
+let updatedAt = 0,
+  dailyBusy = false,
+  reportCheck = 0;
+function fresh() {
+  return (loading ??= snapshot()
+    .then((data) => {
+      latest = data.chats;
+      updatedAt = data.error ? 0 : Date.now();
+      return data;
+    })
+    .finally(() => {
+      loading = undefined;
+    }));
 }
 const history = new History(store, home);
 const handoff = new Handoff(store, home);
@@ -183,6 +203,7 @@ async function snapshot(): Promise<DeskData> {
     for (const side of t.sides ?? []) parents.set(side.id, t.id);
   }
   const marks = readMarks(store.db, groups);
+  const canOrganize=allows(store.guard.config,"organize",false)&&!store.guard.inspect().reason
   const results: DeskData["results"] = {};
   for (const t of tasks) {
     const { hash, ready } = capture(t, chats, settings);
@@ -190,7 +211,7 @@ async function snapshot(): Promise<DeskData> {
     if (result) results[t.id] = result;
     if (queue.pending(t.id)) results[t.id] = { ...result, state: "等待中" };
     if (
-      !t.auto ||
+      !canOrganize || !t.auto ||
       t.stage === "done" ||
       !ready ||
       result?.state === "失败" ||
@@ -230,6 +251,15 @@ async function snapshot(): Promise<DeskData> {
 }
 
 const handlers: Handlers = {
+  desk_recap: async (a) => {
+    if (a.action === "visit" || a.action === "generate") {
+      if (loading || Date.now() - updatedAt > 1000) {
+        const data = await fresh();
+        if (data.error) throw Error("暂时无法核对最新变化，请稍后刷新回顾");
+      }
+    }
+    return recaps.handle(a, latest);
+  },
   desk_handoff: async (args) => {
     if (args.action === "status") return {
       ...handoff.status(args.id, args.source),
@@ -259,9 +289,44 @@ const handlers: Handlers = {
       return { ...report, quotaError: "无法读取本机会话统计，请检查 Codex 索引后刷新。" };
     }
   },
-  desk_snapshot: async ()=>{
-    const data=await snapshot();
-    try {data.updates=updateService().status()} catch { /* update failures must not stop the board */ }
+  desk_snapshot: async () => {
+    const data = await fresh();
+    data.guard = store.guard.inspect();
+    if (!data.error) {
+      recordActivity(
+        store.db,
+        data.tasks,
+        new Map(
+          latest.map((c) => [
+            c.id,
+            Math.max(
+              ...[c, ...(c.sides ?? [])].map(
+                (x) => Date.parse(x.lastActivity || x.updated) || 0,
+              ),
+            ),
+          ]),
+        ),
+      );
+      if (
+        data.settings.ai &&
+        due(data.settings.ai, new Date()) &&
+        !dailyBusy &&
+        Date.now() - reportCheck >= 30000
+      ) {
+        reportCheck = Date.now();
+        dailyBusy = true;
+        void deliver(store)
+          .catch(() => {})
+          .finally(() => {
+            dailyBusy = false;
+          });
+      }
+    }
+    try {
+      data.updates = updateService().status();
+    } catch {
+      /* update failures must not stop the board */
+    }
     return data;
   },
   desk_preview: ({ id, since }) => {
@@ -315,6 +380,9 @@ const handlers: Handlers = {
     return store.settings();
   },
   desk_summarize: async ({ id }) => {
+    if(!allows(store.guard.config,"organize",true))throw Error("任务整理已关闭")
+    const paused=store.guard.inspect().reason
+    if(paused)throw Error(paused)
     if (!chats.size) await snapshot();
     const t = store.get(id);
     if (!t || t.stage === "done" || !capture(t, chats, store.settings()).ready)
@@ -342,12 +410,12 @@ port.on(
         input: unknown,
       ) => Promise<object> | object;
       const value = await handler(inputs[name].parse(args));
-      port.postMessage({ id, value, busy: queue.busy || history.busy || handoff.busy });
+      port.postMessage({ id, value, busy: queue.busy || history.busy || handoff.busy || recaps.busy || dailyBusy });
     } catch (error) {
       port.postMessage({
         id,
         error: error instanceof Error ? error.message : "工作台调用失败",
-        busy: queue.busy || history.busy || handoff.busy,
+        busy: queue.busy || history.busy || handoff.busy || recaps.busy || dailyBusy,
       });
     }
   },

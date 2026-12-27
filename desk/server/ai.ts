@@ -15,6 +15,7 @@ import {
   type Answer,
 } from "../model.js";
 import type { Tokens } from "../usage.js";
+import { Paused } from "./guard.js";
 import { parseUsage } from "./usage.js";
 import { suggestionsFor, completionsFor } from "../suggestions.js";
 import type { Store } from "./store.js";
@@ -293,7 +294,7 @@ export class SummaryQueue {
       if (Buffer.byteLength(prompt) > 160000)
         throw Error("关联内容过多，请减少单个任务的会话数");
       // 以租约作为调用唯一标识。仅保存名称和权重，不保存提示词与正文。
-      this.store.usage.start(lease, {
+      await this.store.guard.begin(lease, "organize", {
         at: Date.now(),
         taskId: id,
         title: t.title,
@@ -392,6 +393,14 @@ export class SummaryQueue {
       });
       success = true;
     } catch (e) {
+      if (e instanceof Paused && !force) {
+        this.store.db
+          .prepare(
+            "UPDATE summaries SET attempted=NULL,lease=NULL WHERE id=? AND lease=?",
+          )
+          .run(id, lease);
+        return;
+      }
       this.store.finish(
         id,
         lease,

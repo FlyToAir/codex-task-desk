@@ -33,6 +33,7 @@ import {
   stages,
 } from "../model";
 import { Welcome, ImportHistory } from "./history";
+import {Review} from "./recap"
 import { Usage } from "./usage";
 import { QuotaView } from "./quota";
 import { NewChat } from "./new-chat";
@@ -77,6 +78,7 @@ declare global {
 }
 function App() {
   const initial = window.taskDeskResume;
+  const [reviewSlot, setReviewSlot] = useState<HTMLDivElement | null>(null);
   const [data, setData] = useState<DeskData | undefined>(initial?.data),
     [tab, view] = useState<Tab>(initial?.tab === "done" || initial?.tab === "quota" ? initial.tab : "board"),
     [grouping, setGrouping] = useState<Dimension>(initial?.grouping ?? readGrouping),
@@ -1138,7 +1140,7 @@ function App() {
           }
           onSettings={() => edit(t)}
           onSummarize={
-            t.stage !== "done" && t.links.length
+            t.stage !== "done" && t.links.length && !data?.guard?.reason && settings.ai?.organize!==false
               ? () => {
                   dismissPreview();
                   organize.toggle(t.id);
@@ -1285,7 +1287,7 @@ function App() {
           </button>
         </div>
       )}
-      <nav>
+      <nav className="td-board-nav">
         {(Object.keys(tabs) as Tab[]).map((k) => (
           <button
             key={k}
@@ -1309,7 +1311,17 @@ function App() {
             {k !== "quota" && <small>{counts[k]}</small>}
           </button>
         ))}
+        {tab === "board" && <div className="td-review-slot" ref={setReviewSlot} />}
       </nav>
+      {tab === "board" && !!tasks.length && reviewSlot && (
+        <Review
+          slot={reviewSlot}
+          config={settings.ai}
+          paused={data.guard?.reason}
+          open={openChat}
+          usage={() => show("usage")}
+        />
+      )}
       {tab !== "quota" && <div className="filters row">
         <select
           aria-label="项目筛选"
@@ -1361,6 +1373,8 @@ function App() {
           全局推进与验收 {wip} / {settings.limit}
         </small>}
       </div>}
+      {data.guard?.reason&&<div className="td-alert row">工作台 AI 已暂停 · {data.guard.reason}<button className="flat end" onClick={()=>show("options")}>设置</button></div>}
+      {!data.guard?.reason&&settings.ai?.budget&&data.guard&&data.guard.used>=.8*settings.ai.budget?<div className="td-alert">今日 AI 预算已使用 {Math.floor(data.guard.used/settings.ai.budget*100)}%</div>:null}
       {(data.error || error) && !draft && !modal && (
         <p role="alert">{error || data.error}</p>
       )}
@@ -1393,6 +1407,7 @@ function App() {
       )}
       {chatDraft && (
         <NewChat
+          pause={data.guard?.reason||(settings.ai?.handoff===false?"摘要续聊已关闭":"")}
           {...chatDraft}
           sources={(tasks.find((t) => t.id === chatDraft.id)?.links ?? []).map(
             (l) => {
@@ -1462,7 +1477,7 @@ function App() {
           }}
         />
       )}
-      {modal === "usage" && <Usage close={close} />}
+      {modal === "usage" && <Usage close={close} config={settings.ai} guard={data.guard} />}
       {modal === "status-colors" && (
         <KindManager
           data={data}

@@ -1,3 +1,4 @@
+import { controlSchema } from "./controls.js";
 import { z } from "zod";
 export const stages = {
   planned: "待开始",
@@ -245,6 +246,7 @@ export const shortcutSchema = z.object({
 });
 export const defaultShortcut = { enabled: true, modifiers: "option", key: "K" } as const;
 export const settingsSchema = z.object({
+  ai: controlSchema.optional(),
   shortcut: shortcutSchema.optional(),
   model: z
     .string()
@@ -274,6 +276,7 @@ export const kindChange = z.object({
 });
 export type Change = z.infer<typeof kindChange>;
 export type DeskData = Snapshot & {
+  guard?: import("./controls.js").Guard;
   welcome?: boolean;
   ticketRules?: import("./ticket.js").TicketRules;
   updates?: import("./updates").UpdateStatus;

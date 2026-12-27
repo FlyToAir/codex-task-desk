@@ -42,6 +42,7 @@ const phaseLabels = {
 };
 const activeSummary = (s: Summary) => s.state === "running" || s.state === "cancelling";
 export function NewChat({
+  pause,
   id,
   title,
   seed,
@@ -54,6 +55,7 @@ export function NewChat({
   title: string;
   seed: string;
   source?: string;
+  pause?:string;
   sources: ForkSource[];
   onLinked: (notice?: string) => void;
   close: () => void;
@@ -63,7 +65,7 @@ export function NewChat({
     [cwd, choose] = useState("");
   const [message, change] = useState(seed),
     [error, warn] = useState("");
-  const [mode, setMode] = useState<"summary" | "full" | "blank">("summary");
+  const [mode, setMode] = useState<"summary" | "full" | "blank">(pause?"blank":"summary");
   const [chosen, setParent] = useState(source ?? ""),
     [name, setName] = useState("");
   const [dirError, reportDirs] = useState(""),
@@ -437,7 +439,8 @@ export function NewChat({
             <button
               key={value}
               type="button"
-              disabled={disabled}
+              disabled={disabled||!!pause&&value==="summary"}
+              title={value==="summary"?pause:undefined}
               aria-pressed={mode === value}
               onClick={() => {
                 setMode(value);
@@ -447,7 +450,7 @@ export function NewChat({
               <Icon size={15} />
               <span>
                 {label}
-                <small>{hint}</small>
+                <small>{value==="summary"&&pause?"已暂停":hint}</small>
               </span>
             </button>
           ))}

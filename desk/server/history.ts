@@ -210,7 +210,7 @@ export class History {
       JSON.stringify({ kinds: kinds.items.map((k) => k.name), chats });
     let tokens: Tokens | null = null,
       success = false;
-    this.store.usage.start(job, {
+    await this.store.guard.begin(job, "history", {
       at: Date.now(),
       taskId: job,
       title: "历史会话整理",

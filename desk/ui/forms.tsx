@@ -1,3 +1,4 @@
+import {ControlPanel} from "./controls"
 import { timeLabel } from "../closed";
 import React, { useEffect, useRef, useState } from "react";
 import { sourceOf, sourceNumber, ticketTitle, sourceLabels } from "../ticket";
@@ -811,6 +812,7 @@ export function Options({
             管理状态
           </button>
         </div>
+        <ControlPanel value={s.ai} guard={data.guard} change={ai=>set({...s,ai})}/>
         <div className="shortcut-settings">
           <div className="row">
             <h3 id="desk-shortcut-heading">唤起工作台</h3>
@@ -883,7 +885,7 @@ export function Options({
           )}
         </div>
         <label>
-          AI 整理模型
+          工作台 AI 模型
           <select
             value={s.model}
             onChange={(e) => {

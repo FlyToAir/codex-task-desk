@@ -214,6 +214,7 @@ export class UpdateManager {
       manual: choice.manual,
       distribution: packageSource,
       hasGitLab: !!choice.repo,
+      hasGitHub: !!choice.githubOwner,
     };
   }
   async handle(wire: string) {

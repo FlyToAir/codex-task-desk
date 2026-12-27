@@ -27,10 +27,16 @@ export function rememberOrigin() {
   );
   if (!match) return;
   const [, host, project] = match;
-  if (host === "github.com" && project !== "FlyToAir/codex-task-desk") return;
+  const owner = project.split("/")[0];
+  if (
+    host === "github.com" &&
+    (project !== owner + "/codex-task-desk" ||
+      !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner))
+  )
+    return;
   const config =
     host === "github.com"
-      ? { source: "GitHub" }
+      ? { source: "GitHub", githubOwner: owner }
       : { source: "GitLab", repo: "git@" + host + ":" + project + ".git" };
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(path, JSON.stringify(config), { flag: "wx", mode: 0o600 });

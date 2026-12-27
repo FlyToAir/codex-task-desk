@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { distribution, distributionRepo } from "./distribution.js";
+import { distribution } from "./distribution.js";
 import type { Channel } from "../updates.js";
 import {
   readFileSync,
@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const github =
-  "https://raw.githubusercontent.com/FlyToAir/codex-task-desk/main/";
+const validOwner = (owner: unknown): owner is string =>
+  typeof owner === "string" && /^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner);
 export type Source = {
   name: "GitHub" | "GitLab";
   isCurrent?: () => boolean;
@@ -35,6 +35,7 @@ function validRepo(v: unknown): v is string {
 export type Selection = {
   source: Channel | null;
   repo?: string;
+  githubOwner?: string;
   manual: boolean;
 };
 export function resolveSelection(
@@ -52,21 +53,14 @@ export function resolveSelection(
       ? cfg.gitlabRepo
       : undefined;
   const embedded = validRepo(bundledRepo) ? bundledRepo : undefined;
+  const githubOwner = validOwner(cfg.githubOwner) ? cfg.githubOwner : undefined;
   const previous =
-    cfg.source === "GitHub"
-      ? "GitHub"
-      : cfg.source === "GitLab" && remembered
-        ? "GitLab"
-        : null;
-  if (cfg.manual === true && previous)
-    return { source: previous, repo: remembered ?? embedded, manual: true };
-  const repo = embedded ?? remembered;
-  const source = channel ?? previous;
-  return {
-    source: source === "GitLab" && !repo ? null : source,
-    repo,
-    manual: false,
-  };
+    cfg.source === "GitHub" || cfg.source === "GitLab" ? cfg.source : null;
+  const manual = cfg.manual === true && !!previous;
+  const repo = manual ? (remembered ?? embedded) : (embedded ?? remembered);
+  const preferred = manual ? previous : (channel ?? previous);
+  const available = preferred === "GitHub" ? !!githubOwner : !!repo;
+  return { source: available ? preferred : null, repo, githubOwner, manual };
 }
 export function selection(home: string): Selection {
   let saved: unknown;
@@ -81,12 +75,18 @@ export function selection(home: string): Selection {
     )
       throw e;
   }
-  return resolveSelection(saved, packageSource, distributionRepo);
+  return resolveSelection(saved, packageSource);
 }
 
 export function saveSelection(home: string, command: string) {
   const before = selection(home);
-  let repo = before.repo;
+  let repo = before.repo,
+    githubOwner = before.githubOwner;
+  if (command.startsWith("GitHub.")) {
+    githubOwner = command.slice(7);
+    if (!validOwner(githubOwner)) throw Error("请填写有效的 GitHub 仓库所有者");
+    command = "GitHub";
+  }
   // Only accept the SSH repository format already supported by the installer.
   if (command.startsWith("GitLab.")) {
     const address = Buffer.from(command.slice(7), "base64url").toString();
@@ -98,13 +98,15 @@ export function saveSelection(home: string, command: string) {
   if (!manual) {
     if (!packageSource) throw Error("安装包未标明来源，请手动选择");
     command = packageSource;
-    if (command === "GitLab" && distributionRepo) repo = distributionRepo;
   }
   if (command !== "GitHub" && command !== "GitLab")
     throw Error("未知的更新来源");
   if (command === "GitLab" && !repo) throw Error("请先提供 GitLab 仓库地址");
+  if (command === "GitHub" && !githubOwner)
+    throw Error("请先提供 GitHub 仓库所有者");
   const value = {
     source: command,
+    githubOwner,
     manual,
     ...(command === "GitLab" ? { repo } : { gitlabRepo: repo }),
   };
@@ -122,6 +124,9 @@ export function saveSelection(home: string, command: string) {
 export function updateSource(home: string, selected = selection(home)): Source {
   if (!selected.source) throw Error("请先选择更新来源");
   const repo = selected.source === "GitLab" ? selected.repo : undefined;
+  const owner = selected.githubOwner;
+  if (selected.source === "GitHub" && !validOwner(owner))
+    throw Error("GitHub 来源不可用");
   if (selected.source === "GitLab" && !validRepo(repo))
     throw Error("GitLab 来源不可用");
   return {
@@ -129,7 +134,8 @@ export function updateSource(home: string, selected = selection(home)): Source {
     isCurrent: () => {
       const latest = selection(home);
       return (
-        selected.source === latest.source && (!repo || latest.repo === repo)
+        selected.source === latest.source &&
+        (repo ? latest.repo === repo : latest.githubOwner === owner)
       );
     },
     async read(file, limit) {
@@ -173,6 +179,8 @@ export function updateSource(home: string, selected = selection(home)): Source {
         child.child.stdin?.on("error", () => {}).end(archive);
         return (await child).stdout;
       }
+      const github =
+        "https://raw.githubusercontent.com/" + owner + "/codex-task-desk/main/";
       const response = await fetch(github + file, {
         signal: AbortSignal.timeout(timeout),
         redirect: "error",

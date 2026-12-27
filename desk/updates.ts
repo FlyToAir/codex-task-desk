@@ -4,6 +4,7 @@ export type UpdateStatus = {
   distribution?: Channel;
   manual?: boolean;
   hasGitLab?: boolean;
+  hasGitHub?: boolean;
   version: string;
   checked?: number;
   latest?: string;

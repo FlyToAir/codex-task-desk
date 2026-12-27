@@ -7,6 +7,7 @@ import {
   renameSync,
   cpSync,
   realpathSync,
+  readFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -30,6 +31,7 @@ const xml = (s) =>
 rmSync(bundle, { recursive: true, force: true });
 mkdirSync(join(contents, "MacOS"), { recursive: true });
 mkdirSync(assets, { recursive: true });
+const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 const fields = {
   CFBundleExecutable: "TaskDeskMenu",
   CFBundleName: "Task Desk",
@@ -38,11 +40,9 @@ const fields = {
   CFBundlePackageType: "APPL",
   CFBundleIconFile: "TaskDesk.icns",
   LSMinimumSystemVersion: "13.0",
-  CFBundleVersion: "1",
-  CFBundleShortVersionString: "1.0.0",
+  CFBundleVersion: version,
+  CFBundleShortVersionString: version,
   DeskMarket: process.argv.includes("--github") ? "codex-task-desk" : "task-desk-local",
-  DeskNode: realpathSync(process.execPath),
-  DeskHome: resolve(process.env.CODEX_HOME || join(home, ".codex")),
 };
 writeFileSync(
   join(contents, "Info.plist"),
@@ -126,6 +126,20 @@ if (process.argv.includes("--install")) {
     renameSync(app, app + ".backup-" + Date.now());
   }
   cpSync(bundle, app, { recursive: true });
+  // Local installation preferences stay outside the distributable bundle.
+  const support = join(home, "Library/Application Support/Task Desk Menu");
+  mkdirSync(support, { recursive: true, mode: 0o700 });
+  const cfg = join(support, "runtime.json");
+  const tmp = cfg + "." + process.pid;
+  writeFileSync(
+    tmp,
+    JSON.stringify({
+      node: realpathSync(process.execPath),
+      home: resolve(process.env.CODEX_HOME || join(home, ".codex")),
+    }),
+    { flag: "wx", mode: 0o600 },
+  );
+  renameSync(tmp, cfg);
   run("/usr/bin/open", [
     "-g",
     app,

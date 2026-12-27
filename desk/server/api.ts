@@ -5,10 +5,12 @@ import {
   kindChange,
   settingsSchema,
 } from "../model.js";
+import { recapInput } from "../recap.js";
 import { historyInput } from "../history.js";
 const id = z.string().uuid();
 const chatName = z.string().trim().max(120).optional();
 export const inputs = {
+  desk_recap: recapInput,
   desk_handoff: z.object({
     id,
     source: id,

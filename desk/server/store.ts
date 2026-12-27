@@ -1,4 +1,6 @@
 import { installTaskTimes } from "./task-times.js";
+import { installDaily } from "./daily.js";
+import { Guardrail } from "./guard.js";
 import { UsageLog } from "./usage.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -29,6 +31,7 @@ const defaultStatuses = [
 
 export class Store {
   readonly db: DatabaseSync;
+  readonly guard: Guardrail;
   readonly usage: UsageLog;
   constructor(home: string, private fingerprint?: (task: Task) => string) {
     const dir = join(home, "task-desk");
@@ -50,7 +53,9 @@ export class Store {
       .prepare("DELETE FROM chat_drafts WHERE created<?")
       .run(Date.now() - 86400000);
     installTaskTimes(this.db, home);
+    installDaily(this.db);
     this.usage = new UsageLog(this.db);
+    this.guard = new Guardrail(this, home);
   }
   recordDraftName(token: string, name: string, now: number) {
     this.db.prepare("DELETE FROM chat_draft_names WHERE expires<=?").run(now);
@@ -260,12 +265,23 @@ export class Store {
       this.db
         .prepare("UPDATE tasks SET body=?,updated=? WHERE id=?")
         .run(JSON.stringify(taskSchema.parse(to)), Date.now(), target);
+      const wasClosed = from.stage === "done";
       from.links = [];
       from.stage = "done";
       from.version++;
       this.db
         .prepare("UPDATE tasks SET body=?,updated=? WHERE id=?")
         .run(JSON.stringify(from), Date.now(), source);
+      if (wasClosed)
+        this.db
+          .prepare("INSERT INTO desk_changes VALUES(?,?,'merged')")
+          .run(source, Date.now());
+      else
+        this.db
+          .prepare(
+            "UPDATE desk_changes SET kind='merged' WHERE rowid=(SELECT max(rowid) FROM desk_changes WHERE task=? AND kind='closed')",
+          )
+          .run(source);
       this.db.prepare("DELETE FROM summaries WHERE id=?").run(source);
       this.db.exec("COMMIT");
     } catch (e) {

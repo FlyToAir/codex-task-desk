@@ -327,7 +327,8 @@ export function ImportHistory({
               </button>
               <button
                 className="primary"
-                disabled={!picked.length || busy || picked.length > 40}
+                title={data.guard?.reason||(!data.settings.ai?.history&&data.settings.ai?"历史会话整理已关闭":"")}
+                disabled={!picked.length || busy || picked.length > 40||!!data.guard?.reason||data.settings.ai?.history===false}
                 onClick={() => {
                   warn("");
                   view("confirm");

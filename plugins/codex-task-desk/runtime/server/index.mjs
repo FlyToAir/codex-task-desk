@@ -26672,10 +26672,10 @@ var require_util = /* @__PURE__ */ __commonJSMin(((exports) => {
     return jsPropertySyntax ? (0, codegen_1.getProperty)(dataProp).toString() : "/" + escapeJsonPointer(dataProp);
   }
   exports.getErrorPath = getErrorPath;
-  function checkStrictMode(it, msg, mode = it.opts.strictSchema) {
-    if (!mode) return;
+  function checkStrictMode(it, msg, mode2 = it.opts.strictSchema) {
+    if (!mode2) return;
     msg = `strict mode: ${msg}`;
-    if (mode === true) throw new Error(msg);
+    if (mode2 === true) throw new Error(msg);
     it.self.logger.warn(msg);
   }
   exports.checkStrictMode = checkStrictMode;
@@ -32876,8 +32876,8 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (opts.keywords) (0, limit_1.default)(ajv);
     return ajv;
   };
-  formatsPlugin.get = (name, mode = "full") => {
-    const f = (mode === "fast" ? formats_1.fastFormats : formats_1.fullFormats)[name];
+  formatsPlugin.get = (name, mode2 = "full") => {
+    const f = (mode2 === "fast" ? formats_1.fastFormats : formats_1.fullFormats)[name];
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
@@ -33875,9 +33875,9 @@ var Server = class extends Protocol {
   * `acceptedContent` overload and can re-ask).
   */
   async _sendElicitationLeg(params, options, behavior) {
-    const mode = params.mode ?? "form";
+    const mode2 = params.mode ?? "form";
     const validateAcceptedContent = behavior?.validateAcceptedContent ?? true;
-    switch (mode) {
+    switch (mode2) {
       case "url": {
         const urlParams = params;
         return this.request({
@@ -51379,6 +51379,26 @@ var OpenAIExtensions = class {
 // desk/server/index.ts
 import { fileURLToPath } from "node:url";
 
+// desk/controls.ts
+var mode = external_exports.enum(["off", "manual", "auto"]);
+var controlSchema = external_exports.object({
+  enabled: external_exports.boolean(),
+  morning: mode,
+  away: mode,
+  daily: external_exports.boolean(),
+  organize: external_exports.boolean(),
+  handoff: external_exports.boolean(),
+  history: external_exports.boolean(),
+  budget: external_exports.number().int().min(0).max(1e10),
+  reserve: external_exports.number().int().min(0).max(100),
+  minutes: external_exports.union([external_exports.literal(15), external_exports.literal(30), external_exports.literal(60)]),
+  send: external_exports.boolean(),
+  recipient: external_exports.string().regex(/^(?:ou_[a-zA-Z0-9_-]{8,80})?$/),
+  time: external_exports.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  weekdays: external_exports.boolean(),
+  details: external_exports.boolean()
+}).refine((x) => !x.send || !!x.recipient, "\u8BF7\u586B\u5199\u672C\u4EBA Open ID");
+
 // desk/model.ts
 var todo = external_exports.object({
   id: external_exports.string().uuid(),
@@ -51470,6 +51490,7 @@ var shortcutSchema = external_exports.object({
   key: external_exports.string().regex(/^[A-Z0-9]$/)
 });
 var settingsSchema = external_exports.object({
+  ai: controlSchema.optional(),
   shortcut: shortcutSchema.optional(),
   model: external_exports.string().max(100).regex(/^[a-zA-Z0-9._-]*$/),
   effort: external_exports.enum(["low", "medium", "high", "xhigh", "max", "ultra"]),
@@ -51484,6 +51505,21 @@ var kindChange = external_exports.object({
   target: external_exports.string().optional(),
   color: external_exports.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   assign: external_exports.object({ id: external_exports.string().uuid(), version: external_exports.number().int().positive() }).optional()
+});
+
+// desk/recap.ts
+var recapInput = external_exports.object({
+  action: external_exports.enum([
+    "visit",
+    "leave",
+    "seen",
+    "generate",
+    "poll",
+    "cancel",
+    "readDaily"
+  ]),
+  at: external_exports.number().int().optional(),
+  keys: external_exports.array(external_exports.string().regex(/^[a-f0-9]{64}$/)).max(40).optional()
 });
 
 // desk/history.ts
@@ -51519,6 +51555,7 @@ var historyInput = external_exports.discriminatedUnion("action", [
 var id2 = external_exports.string().uuid();
 var chatName = external_exports.string().trim().max(120).optional();
 var inputs = {
+  desk_recap: recapInput,
   desk_handoff: external_exports.object({
     id: id2,
     source: id2,
@@ -51896,7 +51933,8 @@ var handle = serveStdio(
       desk_history: "\u9884\u89C8\u4E0E\u5BFC\u5165\u5386\u53F2\u4E3B\u4F1A\u8BDD",
       desk_fork: "\u521B\u5EFA\u5E76\u5173\u8054\u539F\u751F\u804A\u5929\u5206\u652F",
       desk_chat: "\u9009\u62E9\u5DE5\u4F5C\u76EE\u5F55\u6216\u6253\u5F00\u4EFB\u52A1\u4F1A\u8BDD\u8349\u7A3F",
-      desk_usage: "AI \u6574\u7406\u7528\u91CF",
+      desk_usage: "AI \u7528\u91CF",
+      desk_recap: "\u5DE5\u4F5C\u56DE\u987E\u4E0E\u6309\u9700\u603B\u7ED3",
       desk_snapshot: "\u8BFB\u53D6\u5DE5\u4F5C\u53F0",
       desk_preview: "\u8BFB\u53D6\u5173\u8054\u4F1A\u8BDD\u672C\u8F6E\u516C\u5F00\u8FDB\u5C55",
       desk_session: "\u8BBE\u7F6E\u6216\u6E05\u9664\u672C\u8F6E\u4F1A\u8BDD\u72B6\u6001\u6807\u8BB0",

@@ -1,6 +1,8 @@
+import { features, type Feature } from "./controls.js";
 export type Tokens = { input: number; output: number; cached: number };
 export type Participant = { id: string; name: string; weight: number };
 export type UsageEvent = {
+  feature?: Feature;
   at: number;
   taskId: string;
   title: string;
@@ -27,6 +29,8 @@ export type UsageRow = Totals & {
 export type UsageReport = {
   since: number;
   total: Totals;
+  functions: UsageRow[];
+  details: Omit<UsageEvent, "participants">[];
   tasks: UsageRow[];
   threads: UsageRow[];
 };
@@ -96,11 +100,29 @@ export function aggregate(
   events: Iterable<UsageEvent>,
   since: number,
 ): UsageReport {
+  const functions = new Map<string, UsageRow>(),
+    details: UsageReport["details"] = [];
   const total = empty(),
     tasks = new Map<string, UsageRow>(),
     threads = new Map<string, UsageRow>();
   for (const event of events) {
     count(total, event, event.tokens);
+    const feature =
+      event.feature ??
+      (event.participants[0]?.name.startsWith("交接摘要 · ")
+        ? "handoff"
+        : event.title === "历史会话整理" && event.project === "导入预览"
+          ? "history"
+          : "organize");
+    count(
+      row(functions, feature, features[feature], "", event.at),
+      event,
+      event.tokens,
+    );
+    if (details.length < 300) {
+      const { participants, ...detail } = event;
+      details.push({ ...detail, feature });
+    }
     count(
       row(tasks, event.taskId, event.title, event.project, event.at),
       event,
@@ -128,5 +150,12 @@ export function aggregate(
     Array.from(map.values()).sort(
       (a, b) => b.total - a.total || b.calls - a.calls || b.last - a.last,
     );
-  return { total, since, tasks: ranked(tasks), threads: ranked(threads) };
+  return {
+    total,
+    since,
+    functions: ranked(functions),
+    details,
+    tasks: ranked(tasks),
+    threads: ranked(threads),
+  };
 }

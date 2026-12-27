@@ -39,6 +39,7 @@ export class UsageLog {
  id TEXT PRIMARY KEY, at INTEGER NOT NULL, task_id TEXT NOT NULL,
  title TEXT NOT NULL, project TEXT NOT NULL, manual INTEGER NOT NULL,
  participants TEXT NOT NULL, outcome TEXT NOT NULL, tokens TEXT);
+ CREATE TABLE IF NOT EXISTS desk_usage_features(id TEXT PRIMARY KEY,feature TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS desk_usage_at ON desk_usage(at);`);
     db.prepare("INSERT OR IGNORE INTO preferences VALUES('usage_since',?)").run(
       String(Date.now()),
@@ -78,7 +79,7 @@ export class UsageLog {
     taskId?: string,
   ): Generator<UsageEvent> {
     const query = this.db.prepare(
-      `SELECT * FROM desk_usage WHERE at>=? AND (? IS NULL OR manual=?) AND (? IS NULL OR task_id=?)`,
+      `SELECT * FROM desk_usage LEFT JOIN desk_usage_features USING(id) WHERE at>=? AND (? IS NULL OR manual=?) AND (? IS NULL OR task_id=?) ORDER BY at DESC`,
     );
     const manual = mode === "all" ? null : Number(mode === "manual");
     for (const r of query.iterate(
@@ -92,6 +93,7 @@ export class UsageLog {
       const status = r.outcome as UsageEvent["outcome"];
       yield {
         at,
+        feature: (r.feature as UsageEvent["feature"]) ?? undefined,
         taskId: String(r.task_id),
         title: String(r.title),
         project: String(r.project),

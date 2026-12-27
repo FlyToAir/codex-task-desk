@@ -559,19 +559,22 @@ final class Agent: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     let p = Process()
     let out = Pipe()
     let stdin = Pipe()
-    let node =
-      Bundle.main.object(forInfoDictionaryKey: "DeskNode") as? String ?? "/opt/homebrew/bin/node"
-    let binary =
-      ([node, "/opt/homebrew/bin/node", "/usr/local/bin/node"].first {
-        FileManager.default.isExecutableFile(atPath: $0)
-      }) ?? node
+    let environment = ProcessInfo.processInfo.environment
+    let runtime = (try? Data(contentsOf: statusDir.appendingPathComponent("runtime.json")))
+      .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+    let candidates = [runtime?["node"], "/opt/homebrew/bin/node", "/usr/local/bin/node"]
+    let binary = candidates.compactMap { $0 }.first {
+      $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0)
+    } ?? "/opt/homebrew/bin/node"
+    let deskHome = [environment["CODEX_HOME"], runtime?["home"]].compactMap { $0 }
+      .first { $0.hasPrefix("/") }
+      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
     p.executableURL = URL(fileURLWithPath: binary)
     p.arguments = ["--no-warnings", resources.appendingPathComponent("monitor.cjs").path]
     p.environment = [
       "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
       "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
-      "CODEX_HOME": Bundle.main.object(forInfoDictionaryKey: "DeskHome") as? String
-        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path,
+      "CODEX_HOME": deskHome,
     ]
     p.standardInput = stdin
     p.standardOutput = out

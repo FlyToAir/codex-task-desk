@@ -1,3 +1,5 @@
+import { Store } from "../server/store.js";
+import { deliver, recordActivity } from "../server/daily.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -111,6 +113,13 @@ async function sample() {
   } finally {
     db.close();
   }
+  if (!process.argv.includes("--check") && reportStore) {
+    recordActivity(
+      reportStore.db,
+      tasks,
+      new Map(all.map((t) => [t.id, t.at])),
+    );
+  }
   const items = all.filter((t) => priority.includes(t.state));
   return {
     items,
@@ -119,6 +128,20 @@ async function sample() {
     connected,
     error: false,
   };
+}
+let reportStore: Store | undefined;
+let sending = false;
+async function report() {
+  if (sending || !existsSync(board)) return;
+  sending = true;
+  try {
+    reportStore ??= new Store(home);
+    await deliver(reportStore);
+  } catch {
+    /* menu notifications remain independent */
+  } finally {
+    sending = false;
+  }
 }
 let polling = false;
 async function poll() {
@@ -148,6 +171,8 @@ process.stdout.on("error", () => process.exit());
 void poll();
 if (!process.argv.includes("--check")) {
   const parent = process.ppid;
+  setInterval(() => void report(), 30000);
+  void report();
   setInterval(() => {
     if (process.ppid !== parent) process.exit();
     void poll();

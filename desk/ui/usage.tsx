@@ -1,3 +1,5 @@
+import { Meter } from "./controls";
+import { features, type Guard, type Controls } from "../controls";
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
 import type { UsageReport, UsageRow, Totals } from "../usage";
@@ -18,7 +20,17 @@ function start(days: number) {
   date.setDate(date.getDate() - days + 1);
   return date.getTime();
 }
-export function Usage({ close }: { close: () => void }) {
+export function Usage({
+  close,
+  guard,
+  config,
+}: {
+  close: () => void;
+  guard?: Guard;
+  config?: Controls;
+}) {
+  const [byFeature, group] = useState(true),
+    [feature, inspect] = useState<string>();
   const [days, period] = useState(0),
     [mode, source] = useState("all");
   const [scope, filter] = useState<UsageRow>(),
@@ -55,10 +67,15 @@ export function Usage({ close }: { close: () => void }) {
     };
   }, [days, mode, scope, revision]);
   const total = data?.total;
-  const rows = threads ? data?.threads : data?.tasks;
+  const rows = byFeature
+    ? data?.functions
+    : threads
+      ? data?.threads
+      : data?.tasks;
   return (
-    <Modal title="AI 整理用量" close={close}>
+    <Modal title="AI 用量" close={close}>
       <div className="usage-panel">
+        <Meter guard={guard} config={config} />
         <div className="row">
           {scope ? (
             <button
@@ -72,7 +89,7 @@ export function Usage({ close }: { close: () => void }) {
               全部任务
             </button>
           ) : (
-            <small>仅统计工作台发起的 AI 整理</small>
+            <small>仅统计工作台发起的模型调用</small>
           )}
           <select
             className="end"
@@ -81,8 +98,8 @@ export function Usage({ close }: { close: () => void }) {
             onChange={(e) => source(e.target.value)}
           >
             <option value="all">全部调用</option>
-            <option value="auto">自动整理</option>
-            <option value="manual">手动整理</option>
+            <option value="auto">自动调用</option>
+            <option value="manual">手动调用</option>
           </select>
           <select
             aria-label="统计周期"
@@ -137,15 +154,31 @@ export function Usage({ close }: { close: () => void }) {
               <nav aria-label="用量维度">
                 <button
                   className="flat"
-                  aria-pressed={!threads}
-                  onClick={() => showThreads(false)}
+                  aria-pressed={byFeature}
+                  onClick={() => {
+                    group(true);
+                    showThreads(false);
+                  }}
+                >
+                  按功能 <small>{data.functions.length}</small>
+                </button>
+                <button
+                  className="flat"
+                  aria-pressed={!byFeature && !threads}
+                  onClick={() => {
+                    group(false);
+                    showThreads(false);
+                  }}
                 >
                   按任务 <small>{data.tasks.length}</small>
                 </button>
                 <button
                   className="flat"
                   aria-pressed={threads}
-                  onClick={() => showThreads(true)}
+                  onClick={() => {
+                    group(false);
+                    showThreads(true);
+                  }}
                 >
                   按会话 <small>{data.threads.length}</small>
                 </button>
@@ -158,7 +191,7 @@ export function Usage({ close }: { close: () => void }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>{threads ? "会话" : "任务"}</th>
+                      <th>{byFeature ? "功能" : threads ? "会话" : "任务"}</th>
                       <th>{threads ? "参与次数" : "调用次数"}</th>
                       <th>输入</th>
                       <th>输出</th>
@@ -190,6 +223,12 @@ export function Usage({ close }: { close: () => void }) {
                               <button
                                 className="flat"
                                 onClick={() => {
+                                  if (byFeature) {
+                                    inspect(
+                                      feature === row.id ? undefined : row.id,
+                                    );
+                                    return;
+                                  }
                                   filter(row);
                                   showThreads(true);
                                 }}
@@ -222,16 +261,65 @@ export function Usage({ close }: { close: () => void }) {
             ) : (
               <div className="usage-empty">
                 {days || mode !== "all"
-                  ? "当前筛选范围内暂无整理调用"
-                  : "暂无整理调用"}
+                  ? "当前筛选范围内暂无模型调用"
+                  : "暂无模型调用"}
                 <small>首次调用后，这里会显示任务和会话明细。</small>
               </div>
             )}
+            {byFeature && feature && (
+              <section className="td-calls">
+                <div className="row">
+                  <b>{features[feature as keyof typeof features]} · 近期调用</b>
+                  <button
+                    className="end flat"
+                    onClick={() => inspect(undefined)}
+                  >
+                    收起
+                  </button>
+                </div>
+                {data.details
+                  .filter((d) => d.feature === feature)
+                  .map((d, i) => (
+                    <div key={i}>
+                      <div className="row">
+                        <span>{d.title}</span>
+                        <small className="end">
+                          {new Date(d.at).toLocaleString()} ·{" "}
+                          {d.manual ? "手动" : "自动"} ·{" "}
+                          {
+                            {
+                              running: "运行中",
+                              failed: "失败或中断",
+                              success: "成功",
+                            }[d.outcome]
+                          }
+                        </small>
+                      </div>
+                      <small>
+                        {d.tokens
+                          ? "输入 " +
+                            d.tokens.input +
+                            "（含缓存 " +
+                            d.tokens.cached +
+                            "） + 输出 " +
+                            d.tokens.output +
+                            " = " +
+                            (d.tokens.input + d.tokens.output) +
+                            " Token"
+                          : "用量未返回"}
+                      </small>
+                    </div>
+                  ))}
+                <small>明细取筛选范围内最近 300 次，合计覆盖全部调用。</small>
+              </section>
+            )}
             <div className="usage-note">
               <small>
-                {threads
-                  ? "会话按每次提交给模型的内容字节数比例估算分摊。同一批次的每条会话各记一次参与，参与次数不能相加作为总调用次数。"
-                  : "每次整理请求按所属任务计一次，点击任务查看会话分摊。直接复用工作台摘要缓存不计调用。"}
+                {byFeature
+                  ? "点击功能查看调用明细。跨任务回顾计一次，复用结果不增加用量。"
+                  : threads
+                    ? "会话按每次提交给模型的内容字节数比例估算分摊。同一批次的每条会话各记一次参与，参与次数不能相加作为总调用次数。"
+                    : "每次整理请求按所属任务计一次，点击任务查看会话分摊。直接复用工作台摘要缓存不计调用。"}
               </small>
               <small>
                 自{" "}
